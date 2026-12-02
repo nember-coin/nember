@@ -272,6 +272,11 @@ BOOST_FIXTURE_TEST_SUITE(blockencodings_tests, RegtestingSetup)
             PartiallyDownloadedBlock partialBlockCopy = partialBlock;
             BOOST_CHECK(partialBlock.FillBlock(block2, {}) == READ_STATUS_OK);
             BOOST_CHECK_EQUAL(block.GetHash().ToString(), block2.GetHash().ToString());
+            // A second FillBlock on the same object must fail cleanly, not assert (CVE-2024-35202)
+            {
+                CBlock block_again;
+                BOOST_CHECK(partialBlock.FillBlock(block_again, {}) == READ_STATUS_INVALID);
+            }
             bool mutated;
             BOOST_CHECK_EQUAL(block.hashMerkleRoot.ToString(), BlockMerkleRoot(block2, &mutated).ToString());
             BOOST_CHECK(!mutated);

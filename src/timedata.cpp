@@ -16,6 +16,8 @@
 #include "utilstrencodings.h"
 #include "warnings.h"
 
+#include <limits>
+
 
 static CCriticalSection cs_nTimeOffset;
 static int64_t nTimeOffset = 0;
@@ -40,6 +42,9 @@ int64_t GetAdjustedTime()
 
 static int64_t abs64(int64_t n)
 {
+    // -INT64_MIN overflows and stays negative, which would pass the
+    // -maxtimeadjustment check below (CVE-2024-52912). Saturate instead.
+    if (n == std::numeric_limits<int64_t>::min()) return std::numeric_limits<int64_t>::max();
     return (n >= 0 ? n : -n);
 }
 

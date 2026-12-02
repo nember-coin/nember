@@ -33,6 +33,8 @@
 #include "utilstrencodings.h"
 #include "validationinterface.h"
 
+#include <limits>
+
 #if defined(NDEBUG)
 # error "Nember cannot be compiled without assertions."
 #endif
@@ -1723,7 +1725,11 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
                   pfrom->nStartingHeight, addrMe.ToString(), pfrom->GetId(),
                   remoteAddr);
 
-        int64_t nTimeOffset = nTime - GetTime();
+        // Saturating subtraction: a peer can send any int64 as its time, and a plain
+        // nTime - GetTime() overflows for values near INT64_MIN (CVE-2024-52912).
+        const int64_t nNow = GetTime();
+        int64_t nTimeOffset = (nTime < std::numeric_limits<int64_t>::min() + nNow) ?
+                                  std::numeric_limits<int64_t>::min() : nTime - nNow;
         pfrom->nTimeOffset = nTimeOffset;
         AddTimeData(pfrom->addr, nTimeOffset);
 
@@ -2219,6 +2225,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
             // Recursively process any orphan transactions that depended on this one
             std::set<NodeId> setMisbehaving;
+            // Orphans that already got a final answer (accepted or rejected) in this loop.
+            // Without this, an orphan that spends many outputs of the parent is fully
+            // validated again for every output, because rejected orphans are only erased
+            // after the loop. That lets a peer burn a lot of CPU with one message
+            // (CVE-2024-52914; partial mitigation, Bitcoin Core fixed it in 0.18 by PR #15644).
+            std::set<uint256> setOrphanDone;
             while (!vWorkQueue.empty()) {
                 auto itByPrev = mapOrphanTransactionsByPrev.find(vWorkQueue.front());
                 vWorkQueue.pop_front();
@@ -2241,7 +2253,10 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
                     if (setMisbehaving.count(fromPeer))
                         continue;
+                    if (setOrphanDone.count(orphanHash))
+                        continue;
                     if (AcceptToMemoryPool(mempool, stateDummy, porphanTx, &fMissingInputs2, &lRemovedTxn, false /* bypass_limits */, 0 /* nAbsurdFee */)) {
+                        setOrphanDone.insert(orphanHash);
                         LogPrint(BCLog::MEMPOOL, "   accepted orphan tx %s\n", orphanHash.ToString());
                         RelayTransaction(orphanTx, connman);
                         for (unsigned int i = 0; i < orphanTx.vout.size(); i++) {
@@ -2251,6 +2266,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
                     }
                     else if (!fMissingInputs2)
                     {
+                        setOrphanDone.insert(orphanHash);
                         int nDos = 0;
                         if (stateDummy.IsInvalid(nDos) && nDos > 0)
                         {

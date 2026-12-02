@@ -91,6 +91,8 @@ static const size_t DEFAULT_MAXSENDBUFFER    = 1 * 1000;
 
 // NOTE: When adjusting this, update rpcnet:setban's help ("24h")
 static const unsigned int DEFAULT_MISBEHAVING_BANTIME = 60 * 60 * 24;  // Default 24-hour ban
+/** Automatic (misbehaviour) bans stop being added once the ban list has this many entries (CVE-2020-14198) */
+static const size_t MAX_BANNED_ENTRIES_AUTO = 50000;
 
 typedef int64_t NodeId;
 

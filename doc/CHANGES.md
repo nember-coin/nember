@@ -16,6 +16,30 @@ Base
 Entries
 -------
 
+### 10. P2P security fixes from Bitcoin Core (2026-12-03)
+
+- **What:** Ravencoin v4.8.0 is based on Bitcoin Core 0.15 and never took the
+  P2P fixes Bitcoin Core disclosed later. Five of them are backported, each in
+  its own commit:
+
+  | Issue | CVE | Change |
+  | --- | --- | --- |
+  | Second BLOCKTXN for a block hits an assert and stops the node | CVE-2024-35202 | `PartiallyDownloadedBlock::FillBlock` returns `READ_STATUS_INVALID` instead of asserting (Bitcoin Core PR #26898) |
+  | Script check threads may read freed `txdata` after an early return in `ConnectBlock` | CVE-2024-52911 | `CCheckQueueControl control` is declared after `txdata`, so it is destroyed (and waits for the threads) first (Bitcoin Core PR #31112) |
+  | A peer's time near `INT64_MIN` overflows the time offset and passes `-maxtimeadjustment` | CVE-2024-52912 | saturating offset in the `version` handler and an `abs64` that cannot return a negative value |
+  | One transaction can make the node validate the same orphans again and again | CVE-2024-52914 | each orphan gets at most one final check per incoming transaction (partial mitigation; Bitcoin Core's full fix in 0.18 is a larger refactor) |
+  | Automatic bans let a peer with many addresses grow the ban list without limit | CVE-2020-14198 | automatic bans stop at 50,000 entries (expired ones are swept first); the peer is still disconnected; manual `setban` is not limited |
+
+- **Why:** the P2P port is public, and these issues let a remote peer crash a
+  node, split it from the network or waste its CPU and memory.
+- **Consensus impact:** none. Block and transaction validity rules are
+  unchanged; only P2P handling, peer time and memory safety change. Nodes with
+  and without these fixes stay on the same chain.
+- **Testing:** new unit test in `blockencodings_tests` (a second `FillBlock`
+  returns `READ_STATUS_INVALID`); full build and `make check`; functional tests
+  for compact blocks and time offsets; the new build syncs the mainnet chain
+  to the same tip as the old build.
+
 ### 9. Mainnet genesis block (launch day, 2026-12-02)
 
 - **What:** the mainnet genesis gets its final message and time and is mined

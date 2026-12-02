@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Nember developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Test the block explorer in contrib/explorer.
+
+- The reward schedule in the explorer matches the node: scheduled_supply()
+  equals gettxoutsetinfo total_amount at several heights (regtest, across a
+  halving), and the testnet schedule gives the value seen on the real testnet.
+- Pages and JSON: front page, supply, status, recent blocks, block,
+  transaction, address (with -addressindex), search redirects, 404 for
+  unknown input (JSON errors on /api/).
+- A 7-block reorganisation is recorded, shown as a warning, and the index
+  follows the new chain.
+"""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from decimal import Decimal
+from urllib.parse import urlparse
+
+from test_framework.test_framework import RavenTestFramework
+from test_framework.util import (assert_equal, connect_nodes_bi, disconnect_nodes, find_free_port,
+                                 sync_blocks, wait_until)
+
+
+def explorer_script(srcdir):
+    return os.path.join(srcdir, "..", "contrib", "explorer", "nember-explorer.py")
+
+
+class ExplorerTest(RavenTestFramework):
+    def set_test_params(self):
+        self.setup_clean_chain = True
+        self.num_nodes = 2
+        self.extra_args = [["-txindex", "-addressindex", "-spentindex", "-timestampindex"], []]
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d%s" % (self.web_port, path), timeout=30) as r:
+                return r.status, r.geturl(), r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, path, e.read().decode()
+        except urllib.error.URLError:
+            return 0, path, ""  # not listening yet
+
+    def api(self, path):
+        status, _, body = self.get("/api/" + path)
+        assert_equal(status, 200)
+        return json.loads(body)
+
+    def wait_indexed(self, node):
+        wait_until(lambda: self.api("block/%d" % node.getblockcount())["hash"] == node.getbestblockhash()
+                   and self.api("finders")["blocks"] == node.getblockcount(),
+                   err_msg="explorer index", timeout=60)
+
+    def run_test(self):
+        spec = importlib.util.spec_from_file_location("nember_explorer", explorer_script(self.options.srcdir))
+        ex = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ex)
+        node = self.nodes[0]
+
+        self.log.info("Reward schedule matches the node")
+        # Real testnet, block 762 (gettxoutsetinfo on the private testnet, 28.11.2026).
+        assert_equal(ex.scheduled_supply(762, "test"), 36049478790)
+        assert_equal(ex.block_subsidy(20160, "test"), 25 * ex.COIN)
+        assert_equal(ex.block_subsidy(2102400 * 3, "main"), 3.125 * ex.COIN)
+        assert_equal(ex.block_subsidy(2102400 * 10, "main"), ex.COIN)
+        for target in (1, 101, 149, 150, 151, 230):
+            node.generate(target - node.getblockcount())
+            total = int(node.gettxoutsetinfo()["total_amount"] * ex.COIN)
+            assert_equal(total, ex.scheduled_supply(target, "regtest"))
+        sync_blocks(self.nodes)
+
+        self.log.info("Start the explorer")
+        url = urlparse(node.url)
+        self.web_port = find_free_port()[0]
+        db = os.path.join(self.options.tmpdir, "explorer.sqlite")
+        self.explorer = subprocess.Popen(
+            [sys.executable, explorer_script(self.options.srcdir), "--regtest", "--rpcport", str(url.port),
+             "--rpcuser", url.username, "--rpcpassword", url.password, "--port", str(self.web_port),
+             "--db", db, "--poll", "0.5"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            self.check_pages(node)
+            self.check_reorg(node)
+        finally:
+            self.explorer.terminate()
+            self.explorer.wait(10)
+
+    def check_pages(self, node):
+        wait_until(lambda: self.get("/")[0] == 200, err_msg="explorer up", timeout=30)
+        self.wait_indexed(node)
+
+        s = self.api("supply")
+        assert_equal(s["ok"], True)
+        assert_equal(s["difference"], "0.00000000")
+        assert_equal(Decimal(s["utxo_total"]), node.gettxoutsetinfo()["total_amount"])
+        status, _, home = self.get("/")
+        assert "Supply check passed" in home
+        assert "Deep chain reorganisation" not in home
+        assert_equal(self.get("/supply")[0], 200)
+
+        blk = self.api("block/5")
+        assert_equal(blk["hash"], node.getblockhash(5))
+        payee = blk["payee"]
+        assert_equal(self.get("/block/%s" % blk["hash"])[0], 200)
+
+        self.log.info("Status and recent blocks")
+        st = self.api("status")
+        assert_equal(st["chain"], "regtest")
+        assert_equal(st["height"], node.getblockcount())
+        assert_equal(st["bestblock"], node.getbestblockhash())
+        assert_equal(st["time"], node.getblockheader(node.getbestblockhash())["time"])
+        assert_equal(st["connections"], node.getconnectioncount())
+        assert_equal(st["supply_ok"], True)
+        assert_equal(st["next_block_reward"], s["next_block_reward"])
+        recent = self.api("recent/3")
+        assert_equal([b["height"] for b in recent], [st["height"] - i for i in range(3)])
+        assert_equal(recent[0]["hash"], node.getbestblockhash())
+        assert_equal(recent[0]["payee"], self.api("block/%d" % st["height"])["payee"])
+        assert_equal(len(self.api("recent/999")), 50)
+        assert_equal(len(self.api("recent")), 10)
+        status, _, body = self.get("/api/nothing")
+        assert_equal((status, json.loads(body)), (404, {"error": "not found"}))
+        status, _, body = self.get("/api/block/" + "ab" * 32)
+        assert_equal(status, 404)
+        assert "error" in json.loads(body)
+
+        self.log.info("Transaction and address pages")
+        dest = node.getnewaddress()
+        txid = node.sendtoaddress(dest, 3)
+        node.generate(1)
+        sync_blocks(self.nodes)
+        self.wait_indexed(node)
+        status, _, body = self.get("/tx/" + txid)
+        assert_equal(status, 200)
+        assert dest in body
+        status, _, body = self.get("/address/" + dest)
+        assert_equal(status, 200)
+        assert "3.00000000" in body
+        assert_equal(self.api("address/" + payee)["balance"],
+                     "%.8f" % (Decimal(node.getaddressbalance({"addresses": [payee]})["balance"]) / 100000000))
+
+        self.log.info("Search")
+        assert self.get("/search?q=7")[1].endswith("/block/7")
+        assert self.get("/search?q=" + node.getblockhash(9))[1].endswith("/block/" + node.getblockhash(9))
+        assert self.get("/search?q=" + txid)[1].endswith("/tx/" + txid)
+        assert self.get("/search?q=" + dest)[1].endswith("/address/" + dest)
+        assert_equal(self.get("/search?q=nonsense")[0], 404)
+        assert_equal(self.get("/tx/" + "00" * 32)[0], 404)
+        assert_equal(self.get("/address/notanaddress")[0], 404)
+        assert_equal(self.get("/block/<script>")[0], 404)
+
+    def check_reorg(self, node):
+        self.log.info("A 7-block reorganisation is recorded and shown")
+        disconnect_nodes(self.nodes[0], 1)
+        disconnect_nodes(self.nodes[1], 0)
+        node.generate(7)
+        self.wait_indexed(node)
+        old_tip = node.getbestblockhash()
+        self.nodes[1].generate(10)
+        connect_nodes_bi(self.nodes, 0, 1)
+        sync_blocks(self.nodes)
+        assert_equal(node.getbestblockhash(), self.nodes[1].getbestblockhash())
+        self.wait_indexed(node)
+        reorgs = self.api("reorgs")
+        assert_equal(len(reorgs), 1)
+        assert_equal(reorgs[0]["depth"], 7)
+        assert_equal(reorgs[0]["deep"], True)
+        assert_equal(reorgs[0]["old_tip"], old_tip)
+        assert "Deep chain reorganisation seen" in self.get("/")[2]
+        for h in range(node.getblockcount() - 12, node.getblockcount() + 1):
+            assert_equal(self.api("block/%d" % h)["hash"], node.getblockhash(h))
+        assert_equal(self.api("supply")["ok"], True)
+
+
+if __name__ == '__main__':
+    ExplorerTest().main()

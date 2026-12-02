@@ -1,0 +1,346 @@
+Nember changes from Ravencoin
+=============================
+
+This file records every change that affects consensus (block validity, rewards,
+proof of work, network rules) or chain identity (names, ports, network magic,
+address prefixes, genesis blocks). Each entry says **what** changed, **why**, and
+**how it was tested**. Newest entries go on top.
+
+Base
+----
+
+- **Upstream:** Ravencoin Core `v4.8.0`
+  (commit `22549129888d02e0e08fcdb9f96f3c699167e774`, released 2026-08-19).
+- **Source:** https://github.com/RavenProject/Ravencoin/releases/tag/v4.8.0
+
+Entries
+-------
+
+### 9. Mainnet genesis block (launch day, 2026-12-02)
+
+- **What:** the mainnet genesis gets its final message and time and is mined
+  again with `NEMBER_MINE_GENESIS=main nemberd`:
+
+  | Field | Value |
+  | --- | --- |
+  | Message | "Al Jazeera 02/Dec/2026 Deadly floods across southern California and northern Mexico" |
+  | Time | `1796230800` = 2026-12-02 17:00:00 UTC (launch moment) |
+  | Bits | `1e00ffff` |
+  | Nonce | 11018757 |
+  | Hash | `00000010b16f7627ed7a7f1459fbffb84426f4aa49f04950940e400309fa2aa1` |
+  | Merkle root | `60e8017a69f5f6bd3765d4afab9029d245ba71523e2fb0fa5aa5c984687e921c` |
+
+  The headline was published on 2026-12-02 (Al Jazeera, 08:49 UTC):
+  https://www.aljazeera.com/video/newsfeed/2026/12/2/deadly-floods-across-southern-california-and-northern-mexico
+  It names no person. KAWPOW activation follows the time (`1796230801`).
+- **Why:** the headline shows that no block of this chain could have been
+  mined before 2026-12-02. The time is the launch moment, so nodes give block
+  templates from the start (entry 8), and no block can be valid before it.
+- **Consensus impact:** this is the mainnet chain. Every mainnet node must run
+  a build with this genesis; the placeholder genesis from entry 5 is gone.
+  Testnet and regtest are unchanged.
+- **Testing:** `main_tests/nember_genesis_test` checks the new hash, merkle
+  root and time; unit tests pass.
+
+### 8. Mainnet preparation: own genesis time, DNS seed, SLIP-0044 coin type
+
+- **What:**
+  - Mainnet gets its own genesis time constant, `NEMBER_MAIN_GENESIS_TIME`
+    (still the placeholder `1795737600` = 2026-11-27 00:00 UTC). Testnet and
+    regtest keep `NEMBER_GENESIS_TIME`. On launch day the mainnet time becomes
+    the launch moment, together with the news headline, and the block is mined
+    again; KAWPOW activation follows it (`genesis time + 1`).
+  - One DNS seed on mainnet: `seed.nember.org`. The name points at the public
+    seed node, so its address can change without a new release. There are no
+    fixed seeds; `addnode` keeps working.
+  - SLIP-0044 coin type `1036` for HD wallet paths (`m/44'/1036'/...`) instead
+    of Ravencoin's `175`. `1036` was free in the SLIP-0044 registry on
+    2026-12-01; the registration request is sent when the code is public.
+    Testnet and regtest keep `1` (any testnet).
+  - The mainnet parameters are final for launch: 60 s blocks, 25 NEMB,
+    halving every 2,102,400 blocks, tail reward 1 NEMB, slow start over
+    20,160 blocks, no premine, no developer fund. The open question in entry 5
+    (a GPU finds the first 180 blocks in seconds) is answered by the slow start
+    (entry 6): those blocks pay almost nothing.
+- **Why:**
+  - A node treats a chain whose tip is more than a day old as still
+    downloading and gives miners no block templates. A trial on a server
+    showed this with the testnet genesis from 2026-11-27, so the mainnet
+    genesis must carry the launch time.
+  - New nodes need a way to find the network without hand-written addresses.
+  - The coin type is part of every wallet's key path. It cannot change after
+    launch without breaking wallet restores, so it is set before launch.
+- **Consensus impact:** None yet: the mainnet genesis hash is unchanged until
+  launch day. The coin type and DNS seed are not consensus rules.
+- **Testing:** `main_tests/nember_genesis_test` now checks each network's own
+  genesis time; unit tests pass. A trial node on a server (testnet) gave block
+  templates only with at least one peer and a tip less than a day old; with
+  both, a GPU miner found blocks over the internet and the explorer's supply
+  check matched the schedule.
+
+### 7. EmberPow: Nember's own KAWPOW variant with a fixed 2.5 GiB DAG (stage 3)
+
+- **What:** three changes in `src/crypto/ethash/lib/ethash/`; the ProgPoW
+  algorithm itself (period, registers, lanes, cache and math operations) is
+  unchanged.
+  - **Signature** (`progpow.cpp`): the 15 words mixed into the start and end of
+    every hash spell `NEMBER-EMBERPOW` instead of Ravencoin's `rAVENCOINKAWPOW`.
+  - **Epoch seed** (`ethash.cpp`): the seed chain starts at
+    `keccak256("Nember")` =
+    `365192176ad66433db1f0fb78263a0546db6647a964ba5c7b15d702c35fa7695` instead
+    of 32 zero bytes; each next epoch is still `keccak256(previous seed)`.
+    `find_epoch_number()` starts its search, and its thread-local cache, from
+    the same seed, so a Ravencoin seed is never mistaken for a Nember epoch.
+  - **Fixed size** (`ethash.cpp`): the DAG and light cache always have the
+    ethash size of epoch 192: **20,971,507 × 128 B = 2,684,352,896 B (2.5 GiB)**
+    and **655,357 × 64 B = 41,942,848 B (40 MiB)**. The content still changes
+    every 7,500 blocks; only the size is frozen.
+  - The solo-mining proxy (`contrib/stratum-proxy`) sends the new seed to the
+    miner.
+- **Why:**
+  - Ravencoin's KAWPOW hashrate, including rented hashrate, cannot be pointed
+    at Nember without a new miner, which protects a small chain from the most
+    common 51% attack (rented hashpower). The miner stays free and open source.
+  - Old cards stay in for good: Ravencoin's DAG grows by 8 MiB per epoch and
+    4 GB cards stopped working with it on Windows at about 3.5 GB. At 2.5 GiB a
+    4 GB card keeps 1–1.4 GB free even on a desktop PC. Ethereum Classic made the
+    same choice (ECIP-1099, 2.47 GB) in 2020. The owner chose 2.5 GiB, the name
+    EmberPow and the 7,500-block epoch on 2026-11-28.
+  - 3 GB cards fit only on Linux, because Windows reserves part of their memory.
+- **20 years ahead:** at ~525,600 blocks a year the chain reaches epoch ~1,400
+  after 20 years; `find_epoch_number()` searches 30,000 epochs (~428 years).
+  The DAG and the node's 40 MiB verification cache never grow, so the hardware
+  needed to mine and to run a node stays the same. Any future change follows
+  `doc/ALGORITHM-POLICY.md`.
+- **Compatibility:** unmodified KAWPOW miners (kawpowminer, T-Rex, etc.) cannot
+  mine Nember: they do not know the seed chain and produce wrong hashes.
+  `nember-miner` gets the same change in its own repository.
+- **Testnet:** all existing blocks after genesis are invalid under EmberPow, so
+  the private testnet restarts again from the same genesis block (genesis is
+  X16R and unaffected; regtest stays on X16R).
+- **Tested:**
+  - `progpow_test_vectors.hpp`: the 13 Ravencoin test inputs plus blocks 1,
+    7,499, 7,500 and 10,512,000 (~20 years), with EmberPow results.
+    `kawpow_hash_and_verify` checks hash and verify for all 17.
+  - `kawpow_tests` values for the L1 cache, the empty-header hash, block 30,000
+    and the nonce search were recomputed for EmberPow.
+  - `emberpow_fixed_dag_and_seed` (new): same DAG and cache size at epochs 0,
+    1, 192, 1,000, 1,401, 29,999 and 100,000; seeds of epochs 0 and 1;
+    `find_epoch_number()` for Nember seeds; Ravencoin's epoch 0 and 1 seeds are
+    rejected.
+  - The same harness built against the unmodified Ravencoin code reproduces the
+    official Ravencoin vectors, which shows the harness itself is correct.
+  - The sizes and seeds were also computed independently in Python.
+
+### 6. Slow start: the block reward ramps up over the first 20,160 blocks
+
+- **What:**
+  - New consensus parameter `nSubsidySlowStartInterval`
+    (`src/consensus/params.h`): **20,160** on mainnet and testnet (two weeks of
+    60-second blocks), **0** (off) on regtest.
+  - `GetBlockSubsidy()` (`src/validation.cpp`): for heights below the interval
+    the reward is `full reward * height / 20160`, so block 1 pays
+    0.00124007 NEMB, block 10,080 pays 12.5 NEMB and block 20,160 onwards pays
+    the full 25 NEMB. The 1 NEMB tail floor does not apply during the ramp.
+    Halving and tail reward are unchanged.
+  - Total supply is about **252,000 NEMB lower** (one week of rewards, about 0.25%).
+- **Why:** a new chain starts at the proof-of-work limit, and Ravencoin's DGW
+  difficulty needs many blocks to catch up with the real hashrate (it averages
+  the last 180 blocks and keeps the limit for the first 180). On the private
+  testnet a single RTX 3050 mined blocks 1–180 in 48 seconds and blocks 1–400
+  in 5 minutes, still at ~3 s per block. At launch, anyone arriving with large
+  rented hashrate could take tens of thousands of NEMB in minutes, which goes
+  against the fair-launch principle. With the slow start the first 2,000
+  blocks pay under 2,500 NEMB in total instead of 50,000. Zcash used the same
+  idea. The owner chose the slow start on 2026-11-27, and asked that it not be
+  easy to exploit; after comparing other launches (Zcash ramped for 34 days)
+  it chose two weeks on 2026-11-28.
+- **Changing difficulty instead** (a higher starting difficulty or a faster DGW
+  at the start) was rejected: a wrong guess of the launch hashrate could stall
+  the chain, and the DGW code is the most sensitive part to change.
+- **Testnet:** blocks mined before this change paid the full reward, so the
+  existing private testnet chain (heights 1–413) is invalid under the new rule
+  and is restarted from the same genesis block.
+- **Tested:** `main_tests/subsidy_slow_start_test` (new): reward at heights 0,
+  1, 10,080, 20,159 and 20,160, never decreasing during the ramp, ramp total
+  and the first-2,000-block total, regtest unchanged.
+  `block_subsidy_test` and `subsidy_limit_test` check the halving schedule with
+  the ramp turned off.
+
+### 5. New genesis blocks and KAWPOW from block 1 (stage 1, PR 5)
+
+- **What:**
+  - New genesis block for every network, all dated **2026-11-27 00:00 UTC**
+    (`1795737600`), reward 25 NEMB to an `OP_RETURN` script (unspendable),
+    version 4, mined with X16R:
+
+    | Network | Message | Bits | Nonce | Hash |
+    | --- | --- | --- | --- | --- |
+    | mainnet | "Nember mainnet placeholder, replaced by a news headline on launch day" (replaced, see entry 9) | `1e00ffff` | 20863117 | `0000007029330d36…b3df035` |
+    | testnet | "Nember testnet: old cards, warm homes" | `1e00ffff` | 865536 | `00000074ff21c81a…1345772` |
+    | regtest | "Nember regtest" | `207fffff` | 1 | `7b374645eea5f69e…29e888e` |
+
+    Full hashes and merkle roots are in `src/chainparams.cpp` and
+    `main_tests/nember_genesis_test`.
+  - **Mainnet is not launched.** Its genesis is a placeholder: on launch day
+    the message becomes that day's news headline (as Bitcoin did) and the block
+    is mined again with `NEMBER_MINE_GENESIS=main nemberd`, a helper added in
+    `src/chainparams.cpp` that prints nonce, hash and merkle root and exits.
+  - **KAWPOW from block 1** on mainnet and testnet:
+    `nKAWPOWActivationTime = genesis time + 1`. Ravencoin started on X16R and
+    switched in 2020; Nember starts with KAWPOW. Regtest keeps Ravencoin's
+    far-future activation, so tests can mine on a CPU with X16R.
+  - X16Rv2 is never used (`*_X16RV2ACTIVATIONTIME = 0xFFFFFFFF`), so the genesis
+    hash is plain X16R on every network.
+  - `kawpowLimit = powLimit` on mainnet and testnet. Ravencoin's value was set
+    for its existing hashrate (mainnet target 2^-40, about a day per block for
+    one RTX 3050) and would stall a new chain at block 181.
+  - DarkGravityWave from block 1 on mainnet (Ravencoin: 338,778); KAWPOW header
+    height check from block 1 (Ravencoin: 4,487,776).
+- **Why:** Nember is its own chain from block 0, and the genesis message proves
+  that mining could not start before that day.
+- **Consensus impact:** Replaces the whole chain start. Blocks 1–180 use the
+  lowest difficulty (`powLimit`); DGW adjusts from block 181. **Open question
+  for mainnet:** a GPU finds these 180 blocks (4,500 NEMB) in seconds; a fair
+  launch may need a slower start (decide before mainnet).
+- **Testing:**
+  - New `main_tests/nember_genesis_test`: hash, merkle root, time, 25 NEMB
+    unspendable output for all three networks; KAWPOW activation = genesis + 1
+    and `kawpowLimit == powLimit` on mainnet and testnet.
+  - `miner_tests/createnewblock_validity_test` **re-enabled** and rebuilt: it now
+    runs on regtest, mines its own ~150 blocks (nonce search instead of
+    Ravencoin's pre-mined table), pays the subsidy of each height and reports
+    the reject reason if a block is invalid.
+  - Full build and `make check`: all unit tests pass.
+  - Regtest node: genesis `7b374645…`, mines blocks 1–3. Testnet node: starts
+    with genesis `00000074…`, time 1795737600, nonce 865536.
+  - Not tested yet: mining a KAWPOW block on testnet. That needs a GPU miner,
+    which is stage 2.
+
+### 4. Assets, messages and restricted assets disabled (stage 1, PR 4)
+
+- **What:** In `src/chainparams.cpp`, for mainnet, testnet and regtest:
+  - the six asset-related BIP9 deployments (`DEPLOYMENT_ASSETS`,
+    `DEPLOYMENT_MSG_REST_ASSETS`, `DEPLOYMENT_TRANSFER_SCRIPT_SIZE`,
+    `DEPLOYMENT_ENFORCE_VALUE`, `DEPLOYMENT_COINBASE_ASSETS`,
+    `DEPLOYMENT_TRANSFER_OVERFLOW`) get `nStartTime = 0` and `nTimeout = 0`,
+    so they are `FAILED` from the first block and miners never signal them;
+  - `nAssetActivationHeight`, `nMessagingActivationBlock` and
+    `nRestrictedActivationBlock` set to `0`. Ravencoin's testnet would otherwise
+    have switched messaging and restricted assets on at block 10,080 by height
+    alone, without BIP9.
+  - The asset code itself is **not removed**, so the diff with Ravencoin stays
+    small. Regtest can still turn a deployment on with `-vbparams` for tests.
+- **Why:** Nember is a plain proof-of-work coin. Tokens add attack surface,
+  legal questions and work for exchanges without serving the project's goal.
+- **Consensus impact:** Blocks that contain an asset or asset-data transaction
+  are rejected (`bad-txns-assets-not-active`), as on Ravencoin before RIP2.
+- **Testing:**
+  - Full build and `make check`: all unit tests pass. The asset unit tests call
+    the asset functions directly and do not depend on activation, so none had to
+    be skipped.
+  - Regtest node mined 600 blocks (more than four 144-block signalling windows):
+    blocks carry version `0x20000000` with no deployment bits; `issue` and
+    `sendmessage` refuse to run and print their "not active" help text.
+
+### 3. Block reward, halving and tail reward (stage 1, PR 3)
+
+- **What:** `GetBlockSubsidy` in `src/validation.cpp`:
+  - initial reward **25 NEMB** per block (Ravencoin: 5000 RVN);
+  - halving every **2,102,400** blocks on mainnet and testnet (exactly 4 years
+    of 60-second blocks; Ravencoin: 2,100,000). Regtest keeps 150;
+  - **tail reward:** the reward never drops below **1 NEMB**.
+
+  | Years | Reward per block | Coins mined in the period |
+  | --- | --- | --- |
+  | 0–4 | 25 | 52,560,000 |
+  | 4–8 | 12.5 | 26,280,000 |
+  | 8–12 | 6.25 | 13,140,000 |
+  | 12–16 | 3.125 | 6,570,000 |
+  | 16–20 | 1.5625 | 3,285,000 |
+  | 20+ | 1 (forever) | 525,600 per year |
+
+  Supply after 20 years: **101,835,000 NEMB**. After that it grows by
+  525,600 NEMB a year, about 0.5 % at first and less every year.
+- **Why:** Small, round numbers that are easy to explain, a 4-year halving that
+  matches the calendar, and a tail reward so that miners are always paid for
+  securing the chain, even when fees are low.
+- **Consensus impact:** Changes the maximum coinbase value of every block.
+  The genesis block output is unchanged here and is replaced in PR 5.
+- **Testing:**
+  - `main_tests/block_subsidy_test` checks the first and last block of every
+    halving period (25, 12.5, 6.25, 3.125, 1.5625) and the 1 NEMB tail from the
+    5th to the 70th halving and at the highest possible height.
+  - `main_tests/subsidy_limit_test` checks the 20-year supply is exactly
+    101,835,000 NEMB and that 1,000 more years of tail reward stays in range.
+  - Wallet tests updated from 5000 to 25 NEMB per regtest block.
+  - Regtest node (halving every 150 blocks): mined to height 900 and read the
+    coinbase at heights 1, 149, 150, 299, 300, 600, 750 and 900:
+    25, 25, 12.5, 12.5, 6.25, 1.5625, 1, 1 NEMB.
+  - **Disabled for now:** `miner_tests/createnewblock_validity_test`. It
+    replays ~110 mainnet blocks with nonces pre-mined for Ravencoin's 5000 RVN
+    coinbase, which are invalid with the new reward. It will be rebuilt in PR 5
+    (new genesis, KawPow from block 1) to mine its own low-difficulty blocks.
+
+### 2. Network identity (stage 1, PR 2)
+
+- **What:**
+
+  | | Mainnet | Testnet | Regtest |
+  | --- | --- | --- | --- |
+  | Network magic | `NEMB` (`4e 45 4d 42`) | `NEMT` (`4e 45 4d 54`) | `NEMR` (`4e 45 4d 52`) |
+  | P2P port | 6362 | 16362 | 26362 |
+  | RPC port | 6361 | 16361 | 26361 |
+  | Address (PUBKEY) | version 53, starts with `N` | 65, `T` | 65, `T` |
+  | Script address | 92, `e` | 127, `t` | 127, `t` |
+  | Private key (WIF, compressed) | 150, `P` | 193, `V` | 193, `V` |
+
+  - Ravencoin DNS seeds and fixed seed nodes removed; nodes are connected by
+    hand with `addnode` until Nember has its own seed node.
+  - Ravencoin checkpoints, `nMinimumChainWork`, `defaultAssumeValid` and
+    transaction statistics reset to zero for mainnet and testnet: those values
+    describe the Ravencoin chain, not Nember's.
+  - Testnet data folder renamed from `testnet7` to `testnet1`.
+  - BIP32 extended key prefixes (`xpub`/`tpub`) are unchanged.
+  - Mainnet BIP44 coin type is still Ravencoin's `175`; a Nember SLIP-0044
+    number must be registered before mainnet (marked `TODO` in the code).
+- **Why:** A Nember node must never connect to, or accept blocks from, a
+  Ravencoin node, and a Nember address must never look like a Ravencoin one.
+  Different magic bytes make each side drop the other's messages at once;
+  different prefixes make a mistyped Ravencoin address fail its checksum
+  instead of sending coins to the wrong network.
+- **Consensus impact:** Network rules only. Block validity, rewards and proof
+  of work are unchanged in this step. The genesis blocks are still Ravencoin's
+  and are replaced in PR 5.
+  - Asset burn addresses replaced with Nember ones in the same readable style
+    (`NXissueAsset…`, `NXBurn…` on mainnet, `TXissueAsset…`, `TXBurn…` on
+    testnet/regtest). They are built from text with a valid checksum, so no
+    private key exists for them: coins sent there are gone for good.
+- **Testing:**
+  - Hard-coded Ravencoin addresses and keys in the unit tests (92 strings in
+    6 files, including `base58_keys_valid.json`) were converted by a script that
+    keeps the payload and only swaps the version byte, so each test still
+    checks the same key or script.
+  - Full clean build and `make check`: all unit tests pass.
+  - Regtest node: listens on P2P 26362 and RPC 26361; `getnewaddress` gives
+    `T…`, `dumpprivkey` gives `V…`, `createmultisig` gives `t…`; a Ravencoin
+    `R…` address is reported invalid.
+  - Testnet node: listens on 16362 and uses the `testnet1` data folder.
+
+### 1. Names (stage 1, PR 1)
+
+- **What:** Binaries `nemberd`, `nember-cli`, `nember-tx`, `nember-qt`; data
+  folder `~/.nember` (`%APPDATA%\Nember` on Windows); `nember.conf` and
+  `nemberd.pid`; Qt settings under their own organisation name.
+- **Consensus impact:** None.
+- **Testing:** Full build and `make check`; a regtest node started, created
+  `~/.nember/regtest`, answered `nember-cli getblockcount` and stopped cleanly.
+
+### 0. Fork created (stage 0)
+
+- **What:** Forked Ravencoin Core v4.8.0 as-is. Added a Nember README, this file,
+  and a "Nember developers" line to `COPYING`. The original Bitcoin Core and
+  Ravencoin copyright notices are kept.
+- **Consensus impact:** None. The code, chain parameters and genesis blocks are
+  still identical to Ravencoin v4.8.0.
+- **Testing:** Documentation-only change; no code was modified.

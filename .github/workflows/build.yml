@@ -1,0 +1,163 @@
+name: Build
+
+# Builds the node from source and runs the unit tests.
+# Linux (native) and Windows (cross-compiled with mingw-w64), plus a Docker image
+# built from the Linux release.
+
+# Pull requests are always built. Pushes to main are built only when the
+# dependencies or this workflow change, which refreshes the dependency cache
+# that later pull requests restore from. Release builds are started by hand
+# (workflow_dispatch).
+on:
+  push:
+    branches: [main]
+    paths: ['depends/**', '.github/workflows/build.yml', '.github/scripts/**', 'contrib/docker/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'doc/**', 'whitepaper/**', 'roadmap/**', 'community/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
+    # The Ravencoin v4.8.0 build scripts were written for Ubuntu 20.04 (gcc 9).
+    # GitHub no longer offers 20.04 runners, so we build inside a 20.04 container.
+    container: ubuntu:20.04
+    timeout-minutes: 300
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows]
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      SCRIPTS: ${{ github.workspace }}/.github/scripts
+
+    steps:
+      - name: Install git
+        # Needed before checkout so the packaging step can read the commit hash.
+        run: apt-get update && apt-get install -y git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mark workspace as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install build tools
+        run: .github/scripts/00-install-deps.sh ${{ matrix.os }}
+
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            depends/built
+            depends/sources
+          key: depends-${{ matrix.os }}-${{ hashFiles('depends/packages/**', 'depends/patches/**', 'depends/hosts/**', 'depends/Makefile', 'depends/funcs.mk') }}
+
+      - name: Build dependencies
+        run: .github/scripts/02-copy-build-dependencies.sh ${{ matrix.os }} "$GITHUB_WORKSPACE"
+
+      - name: Generate build files
+        run: ./autogen.sh
+
+      - name: Configure
+        run: .github/scripts/04-configure-build.sh ${{ matrix.os }} "$GITHUB_WORKSPACE"
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Unit tests
+        # Windows binaries are cross-compiled and cannot run on the Linux runner;
+        # the Windows configure step also disables tests.
+        if: matrix.os == 'linux'
+        run: make check -j"$(nproc)" VERBOSE=1
+
+      - name: Package
+        run: .github/scripts/06-package.sh ${{ matrix.os }} "$GITHUB_WORKSPACE" "${GITHUB_BASE_REF:-$GITHUB_REF}"
+
+      - name: Trim pull request build
+        # Free plan storage is small (500 MB). On pull requests keep only the
+        # portable zip and its checksums; the installer is built on main only.
+        if: github.event_name == 'pull_request' && matrix.os == 'windows'
+        run: |
+          rm -rf release/windeploy release/*-setup-unsigned.exe* release/*-unsigned.tar.gz*
+          ls -lh release
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nember-${{ matrix.os }}
+          path: release/
+          if-no-files-found: error
+          # Pull request builds are only for testing: keep them 3 days.
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
+
+  docker:
+    name: docker
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Dockerfile and solo pool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            contrib/docker
+            contrib/solo-pool
+            contrib/explorer
+
+      - name: Download Linux build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nember-linux
+          path: release
+
+      - name: Verify release checksum
+        working-directory: release
+        run: sha256sum -c ./*-x86_64-linux-gnu.tar.gz.sha256sum
+
+      - name: Build image
+        run: |
+          TARBALL=$(ls release/*-x86_64-linux-gnu.tar.gz)
+          docker build -f contrib/docker/Dockerfile --build-arg TARBALL="$TARBALL" -t nember-node:ci .
+
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint nemberd nember-node:ci -version
+          docker run --rm --entrypoint python3 nember-node:ci /usr/local/bin/nember-solo-pool.py --help > /dev/null
+          docker run --rm --entrypoint python3 nember-node:ci /usr/local/bin/nember-explorer.py --help > /dev/null
+          test "$(docker run --rm --entrypoint id nember-node:ci -u)" = "99"
+
+      - name: Export image
+        run: |
+          mkdir -p image
+          # Saved as nember-node:latest, the name the guides and the Unraid template use.
+          docker tag nember-node:ci nember-node:latest
+          docker save nember-node:latest | gzip -9 > image/nember-node-docker.tar.gz
+          (cd image && sha256sum nember-node-docker.tar.gz > nember-node-docker.tar.gz.sha256sum)
+          ls -lh image
+
+      - name: Upload image
+        # The smoke test above is what a pull request needs; the image itself
+        # (the largest artifact) is kept only for builds of main.
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nember-docker
+          path: image/
+          if-no-files-found: error
+          retention-days: 7

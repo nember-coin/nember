@@ -1,0 +1,63 @@
+Nember block explorer
+=====================
+
+A small, read-only web page for a Nember node: blocks, transactions,
+addresses and search, plus three checks anyone can repeat:
+
+- **Supply check.** The coins that exist (the node's UTXO set,
+  `gettxoutsetinfo` → `total_amount`) next to the most the reward schedule
+  allows for blocks 1..tip (25 NEMB, halving every 2,102,400 blocks, 1 NEMB
+  tail, two-week slow start; the same rule as `GetBlockSubsidy()`). The first
+  may be lower (a miner claimed less, or coins were burnt) but never higher;
+  if it were, the page shows a red warning.
+- **Who finds blocks.** Share of the last 1000 blocks by coinbase tag (for
+  example `/nember-solo/`) or else by payout address.
+- **Chain reorganisations** seen by the explorer; 6 or more blocks
+  (`--warn-depth`) is shown as a warning on the front page.
+
+Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/reorgs`,
+`/api/recent/<n>` (latest n blocks, at most 50), `/api/block/<height or hash>`,
+`/api/address/<address>`. Errors are JSON too (`{"error": ...}`, 404 or 503).
+
+Python 3.8+, standard library only. No JavaScript, no external fonts or
+scripts, no cookies, no access log: the explorer stores no visitor data.
+
+Node
+----
+
+Transactions and addresses need the node's indexes. In `nember.conf`:
+
+```ini
+server=1
+txindex=1
+addressindex=1
+spentindex=1
+timestampindex=1
+```
+
+Turning them on for an existing chain needs one restart with `-reindex`.
+Without them, blocks and the supply check still work.
+
+Run
+---
+
+```sh
+python3 contrib/explorer/nember-explorer.py            # testnet, http://127.0.0.1:16365/
+```
+
+| Option | Default | |
+| --- | --- | --- |
+| `--host`, `--port` | 127.0.0.1, 16365 (mainnet 6365) | web address; a home-network address lets other computers at home open it |
+| `--rpcport`, `--cookie`, `--rpcuser`, `--rpcpassword` | testnet defaults | how to reach the node |
+| `--db` | `explorer.sqlite` | index: one row per block, and the reorg history |
+| `--warn-depth` | 6 | reorgs this deep are a warning |
+| `--mainnet`, `--regtest` | testnet | chain |
+| `--cors-origin` | none | one website that may read `/api/` from a browser, e.g. `https://example.org`; HTML pages never get this header |
+
+In Docker and on Unraid the node image can run it next to the node with
+`NEMBER_EXPLORER=yes` (see `contrib/docker/README.md`).
+
+Python's built-in web server is not made for the open internet. On a public
+server, put a web server with HTTPS and request limits (Caddy, nginx) in
+front of it. During the private testnet: home network only, no router port
+forwarding.

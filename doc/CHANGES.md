@@ -36,9 +36,13 @@ Entries
   unchanged; only P2P handling, peer time and memory safety change. Nodes with
   and without these fixes stay on the same chain.
 - **Testing:** new unit test in `blockencodings_tests` (a second `FillBlock`
-  returns `READ_STATUS_INVALID`); full build and `make check`; functional tests
-  for compact blocks and time offsets; the new build syncs the mainnet chain
-  to the same tip as the old build.
+  returns `READ_STATUS_INVALID`); full Linux build and `make check` pass.
+  `rpc_setban.py` passes. `p2p_compactblocks.py`, `p2p_disconnect_ban.py`,
+  `mempool_packages.py` and `p2p_timeouts.py` fail in exactly the same way on
+  the build before these changes (inherited Ravencoin tests: segwit deployment
+  and fixed test times), so they say nothing about this change. A node from
+  this build synced mainnet from scratch to block 977 with the same block hash
+  as the public explorer (`00000000055a9c9a…d01d654`).
 
 ### 9. Mainnet genesis block (launch day, 2026-12-02)
 

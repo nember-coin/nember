@@ -544,16 +544,30 @@ void CConnman::Ban(const CSubNet& subNet, const BanReason &banReason, int64_t ba
     }
     banEntry.nBanUntil = (sinceUnixEpoch ? 0 : GetTime() )+bantimeoffset;
 
+    bool fListFull = false;
     {
         LOCK(cs_setBanned);
-        if (setBanned[subNet].nBanUntil < banEntry.nBanUntil) {
-            setBanned[subNet] = banEntry;
-            setBannedIsDirty = true;
+        if (banReason == BanReasonNodeMisbehaving && setBanned.size() >= MAX_BANNED_ENTRIES_AUTO &&
+            setBanned.find(subNet) == setBanned.end()) {
+            // Automatic bans must not let a peer with many addresses grow the
+            // ban list without limit (CVE-2020-14198). Drop expired entries
+            // first; if the list is still full, only disconnect.
+            SweepBanned();
+            fListFull = setBanned.size() >= MAX_BANNED_ENTRIES_AUTO;
         }
-        else
-            return;
+        if (fListFull) {
+            LogPrint(BCLog::NET, "%s: ban list full, not adding %s (peer is still disconnected)\n", __func__, subNet.ToString());
+        } else {
+            banmap_t::iterator it = setBanned.find(subNet);
+            if (it == setBanned.end() || it->second.nBanUntil < banEntry.nBanUntil) {
+                setBanned[subNet] = banEntry;
+                setBannedIsDirty = true;
+            }
+            else
+                return;
+        }
     }
-    if(clientInterface)
+    if(clientInterface && !fListFull)
         clientInterface->BannedListChanged();
     {
         LOCK(cs_vNodes);

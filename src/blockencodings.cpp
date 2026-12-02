@@ -176,7 +176,10 @@ bool PartiallyDownloadedBlock::IsTxAvailable(size_t index) const {
 }
 
 ReadStatus PartiallyDownloadedBlock::FillBlock(CBlock& block, const std::vector<CTransactionRef>& vtx_missing) {
-    assert(!header.IsNull());
+    // A previous FillBlock call may have wiped the header (e.g. after READ_STATUS_FAILED the
+    // block stays in flight). A peer sending BLOCKTXN again must not be able to hit an
+    // assert and crash the node (CVE-2024-35202, Bitcoin Core PR #26898).
+    if (header.IsNull()) return READ_STATUS_INVALID;
     uint256 hash = header.GetHash();
     block = header;
     block.vtx.resize(txn_available.size());

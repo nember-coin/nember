@@ -386,7 +386,7 @@
     <name>AssetsDialog</name>
     <message>
         <source>Send Coins</source>
-        <translation>Enviar ravens</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Asset Control Features</source>
@@ -1088,7 +1088,7 @@
     </message>
     <message>
         <source>Choose the default subdivision unit to show in the interface and when sending coins.</source>
-        <translation>Elegir la subdivisión predeterminada para mostrar cantidades en la interfaz y cuando se envían ravens.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Whether to show coin control features or not.</source>
@@ -2347,7 +2347,7 @@
     <name>SendCoinsDialog</name>
     <message>
         <source>Send Coins</source>
-        <translation>Enviar ravens</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Coin Control Features</source>
@@ -2972,7 +2972,7 @@
     </message>
     <message>
         <source>Generated coins must mature %1 blocks before they can be spent. When you generated this block, it was broadcast to the network to be added to the block chain. If it fails to get into the chain, its state will change to "not accepted" and it won't be spendable. This may occasionally happen if another node generates a block within a few seconds of yours.</source>
-        <translation>Los ravens generados deben madurar %1 bloques antes de que puedan gastarse. Cuando generó este bloque, se transmitió a la red para que se añadiera a la cadena de bloques. Si no consigue entrar en la cadena, su estado cambiará a "no aceptado" y ya no se podrá gastar. Esto puede ocurrir ocasionalmente si otro nodo genera un bloque a pocos segundos del suyo.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Debug information</source>

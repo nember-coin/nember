@@ -400,7 +400,7 @@
     </message>
     <message>
         <source>Show information about Qt</source>
-        <translation>Erakutsi Raven-i buruzko informazioa</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&amp;Options...</source>

@@ -752,7 +752,7 @@
     </message>
     <message>
         <source>&amp;Connect through SOCKS5 proxy (default proxy):</source>
-        <translation>&amp;Подключаться к сети Raven через прокси SOCKS5 (прокси по умолчанию):</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Proxy &amp;IP:</source>

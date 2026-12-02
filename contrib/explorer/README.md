@@ -17,7 +17,8 @@ addresses and search, plus three checks anyone can repeat:
 
 Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/reorgs`,
 `/api/recent/<n>` (latest n blocks, at most 50), `/api/block/<height or hash>`,
-`/api/address/<address>`. Errors are JSON too (`{"error": ...}`, 404 or 503).
+`/api/address/<address>`, `/api/mined/<address>` (blocks whose reward went to the address:
+count, first and last height). Errors are JSON too (`{"error": ...}`, 404 or 503).
 
 Python 3.8+, standard library only. No JavaScript, no external fonts or
 scripts, no cookies, no access log: the explorer stores no visitor data.

@@ -16,8 +16,9 @@ people, on real graphics cards. An honest, open-source project from the north.
 Status
 ------
 
-**Mainnet.** The Nember main network starts on **2 December 2026 at 17:00 UTC**.
-The code and the release files are public before the first block. Nember is
+**Mainnet.** The Nember main network started on **2 December 2026**. The genesis
+block is dated 17:00 UTC that day, and the code and the release files were public
+before the first block. Nember is
 based on [Ravencoin Core v4.8.0](https://github.com/RavenProject/Ravencoin/releases/tag/v4.8.0),
 and every change that affects consensus is recorded in
 [doc/CHANGES.md](doc/CHANGES.md).

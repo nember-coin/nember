@@ -33,6 +33,8 @@
 #include "utilstrencodings.h"
 #include "validationinterface.h"
 
+#include <limits>
+
 #if defined(NDEBUG)
 # error "Nember cannot be compiled without assertions."
 #endif
@@ -1723,7 +1725,11 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
                   pfrom->nStartingHeight, addrMe.ToString(), pfrom->GetId(),
                   remoteAddr);
 
-        int64_t nTimeOffset = nTime - GetTime();
+        // Saturating subtraction: a peer can send any int64 as its time, and a plain
+        // nTime - GetTime() overflows for values near INT64_MIN (CVE-2024-52912).
+        const int64_t nNow = GetTime();
+        int64_t nTimeOffset = (nTime < std::numeric_limits<int64_t>::min() + nNow) ?
+                                  std::numeric_limits<int64_t>::min() : nTime - nNow;
         pfrom->nTimeOffset = nTimeOffset;
         AddTimeData(pfrom->addr, nTimeOffset);
 

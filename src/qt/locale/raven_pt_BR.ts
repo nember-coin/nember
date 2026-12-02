@@ -1132,7 +1132,7 @@
     </message>
     <message>
         <source>Choose the default subdivision unit to show in the interface and when sending coins.</source>
-        <translation>Escolha a unidade padrão de subdivisão para interface mostrar quando enviar ravens.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Whether to show coin control features or not.</source>

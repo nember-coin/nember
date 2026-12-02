@@ -739,7 +739,7 @@
     <name>CoinControlDialog</name>
     <message>
         <source>Coin Selection</source>
-        <translation>Raven Seçimi</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Quantity:</source>
@@ -2060,7 +2060,7 @@ They are not recoverable !!</translation>
     </message>
     <message>
         <source>Choose the default subdivision unit to show in the interface and when sending coins.</source>
-        <translation>Raven gönderildiğinde arayüzde gösterilecek varsayılan alt birimi seçiniz.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Whether to show coin control features or not.</source>
@@ -4023,7 +4023,7 @@ They are not recoverable !!</translation>
     <name>SendCoinsDialog</name>
     <message>
         <source>Send Coins</source>
-        <translation>Raven yolla</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Coin Control Features</source>
@@ -4223,7 +4223,7 @@ They are not recoverable !!</translation>
     </message>
     <message>
         <source>Confirm send coins</source>
-        <translation>Raven gönderimini onaylayın</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -4688,7 +4688,7 @@ They are not recoverable !!</translation>
     </message>
     <message>
         <source>Generated coins must mature %1 blocks before they can be spent. When you generated this block, it was broadcast to the network to be added to the block chain. If it fails to get into the chain, its state will change to "not accepted" and it won't be spendable. This may occasionally happen if another node generates a block within a few seconds of yours.</source>
-        <translation>Oluşturulan raven'lerin harcanabilmelerinden önce %1 blok beklemeleri gerekmektedir. Bu blok, oluşturduğunuzda, blok zincirine eklenmesi için ağda yayınlandı. Zincire eklenmesi başarısız olursa, durumu "kabul edilmedi" olarak değiştirilecek ve harcanamayacaktır. Bu, bazen başka bir düğüm sizden birkaç saniye önce ya da sonra blok oluşturursa meydana gelebilir.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Net RVN amount</source>
@@ -5078,7 +5078,7 @@ They are not recoverable !!</translation>
     <name>WalletModel</name>
     <message>
         <source>Send Coins</source>
-        <translation>Raveni Gönder</translation>
+        <translation type="unfinished"></translation>
     </message>
     </context>
 <context>
@@ -5264,7 +5264,7 @@ They are not recoverable !!</translation>
     </message>
     <message>
         <source>This is a pre-release test build - use at your own risk - do not use for mining or merchant applications</source>
-        <translation>Bu kararlı sürümden önceki bir deneme sürümüdür. - risklerini bilerek kullanma sorumluluğu sizdedir - raven oluşturmak ya da ticari uygulamalar için kullanmayınız</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>This is the transaction fee you may discard if change is smaller than dust at this level</source>
@@ -5728,7 +5728,7 @@ They are not recoverable !!</translation>
     </message>
     <message>
         <source>The transaction amount is too small to pay the fee</source>
-        <translation>İşlemdeki raven tutarı ücreti ödemek için çok düşük</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>This is experimental software.</source>

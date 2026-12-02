@@ -43,11 +43,11 @@
     </message>
     <message>
         <source>Choose the address to send coins to</source>
-        <translation>Wählen Sie die Adresse aus, an die Sie Raven überweisen möchten</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Choose the address to receive coins with</source>
-        <translation>Wählen Sie die Adresse aus, über die Sie Raven empfangen wollen</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>C&amp;hoose</source>
@@ -398,7 +398,7 @@
     <name>AssetsDialog</name>
     <message>
         <source>Send Coins</source>
-        <translation>Raven überweisen</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Asset Control Features</source>
@@ -1942,7 +1942,7 @@ Sie sind nicht wiederherstellbar!</translation>
     </message>
     <message>
         <source>Choose the default subdivision unit to show in the interface and when sending coins.</source>
-        <translation>Wählen Sie die standardmäßige Untereinheit, die in der Benutzeroberfläche und beim Überweisen von Ravens angezeigt werden soll.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Whether to show coin control features or not.</source>
@@ -3549,7 +3549,7 @@ Sie sind nicht wiederherstellbar!</translation>
     <name>SendCoinsDialog</name>
     <message>
         <source>Send Coins</source>
-        <translation>Ravens überweisen</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Coin Control Features</source>
@@ -4182,7 +4182,7 @@ Sie sind nicht wiederherstellbar!</translation>
     </message>
     <message>
         <source>Generated coins must mature %1 blocks before they can be spent. When you generated this block, it was broadcast to the network to be added to the block chain. If it fails to get into the chain, its state will change to "not accepted" and it won't be spendable. This may occasionally happen if another node generates a block within a few seconds of yours.</source>
-        <translation>Erzeugte Ravens müssen %1 Blöcke lang reifen, bevor sie ausgegeben werden können. Als Sie diesen Block erzeugt haben, wurde er an das Netzwerk übertragen, um ihn der Blockchain hinzuzufügen. Falls dies fehlschlägt, wird der Status in "nicht angenommen" geändert und Sie werden keine Ravens gutgeschrieben bekommen. Das kann gelegentlich passieren, wenn ein anderer Knoten einen Block fast zeitgleich erzeugt.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Debug information</source>
@@ -4516,7 +4516,7 @@ Sie sind nicht wiederherstellbar!</translation>
     <name>WalletModel</name>
     <message>
         <source>Send Coins</source>
-        <translation>Ravens überweisen</translation>
+        <translation type="unfinished"></translation>
     </message>
     </context>
 <context>

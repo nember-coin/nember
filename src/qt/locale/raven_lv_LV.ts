@@ -316,7 +316,7 @@
     </message>
     <message>
         <source>Enable coin &amp;control features</source>
-        <translation>Ieslēgt raven &amp;kontroles funkcijas</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&amp;Spend unconfirmed change</source>
@@ -376,7 +376,7 @@
     </message>
     <message>
         <source>Whether to show coin control features or not.</source>
-        <translation>Vai rādīt Raven kontroles funkcijas vai nē.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&amp;OK</source>
@@ -853,7 +853,7 @@
     </message>
     <message>
         <source>Coin Control Features</source>
-        <translation>Raven Kontroles Funkcijas</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Inputs...</source>

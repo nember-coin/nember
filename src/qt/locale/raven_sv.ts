@@ -2791,7 +2791,7 @@ Var vänlig och försök igen.</translation>
     <name>WalletModel</name>
     <message>
         <source>Send Coins</source>
-        <translation>Skicka Ravens</translation>
+        <translation type="unfinished"></translation>
     </message>
     </context>
 <context>
@@ -3629,7 +3629,7 @@ Var vänlig och försök igen.</translation>
     </message>
     <message>
         <source>Insufficient funds</source>
-        <translation>Otillräckligt med ravens</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Loading block index...</source>

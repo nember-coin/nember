@@ -600,11 +600,11 @@
     </message>
     <message>
         <source>&amp;Sending addresses...</source>
-        <translation>&amp;ที่เก็บเงิน ที่จะส่ง raven</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&amp;Receiving addresses...</source>
-        <translation>&amp;ที่เก็บเงิน ที่จะรับ raven</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Open &amp;URI...</source>
@@ -684,11 +684,11 @@
     </message>
     <message>
         <source>Show the list of used sending addresses and labels</source>
-        <translation>แสดงรายการ ที่เก็บเงินที่จะส่ง raven ออก และป้ายชื่อ ที่ใช้ไปแล้ว</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Show the list of used receiving addresses and labels</source>
-        <translation>แสดงรายการ ที่เก็บเงินที่จะรับ raven เข้า และป้ายชื่อ ที่ใช้ไปแล้ว</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Open a raven: URI or payment request</source>

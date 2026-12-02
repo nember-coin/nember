@@ -124,6 +124,16 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(recent[0]["hash"], node.getbestblockhash())
         assert_equal(recent[0]["payee"], self.api("block/%d" % st["height"])["payee"])
         assert_equal(len(self.api("recent/999")), 50)
+
+        self.log.info("Blocks mined by an address")
+        heights = [h for h in range(1, st["height"] + 1) if self.api("block/%d" % h)["payee"] == payee]
+        m = self.api("mined/" + payee)
+        assert_equal((m["address"], m["blocks"], m["first_height"], m["last_height"]),
+                     (payee, len(heights), heights[0], heights[-1]))
+        nobody = node.getnewaddress()
+        assert_equal(self.api("mined/" + nobody), {"address": nobody, "blocks": 0, "first_height": None, "last_height": None})
+        status, _, body = self.get("/api/mined/not-an-address")
+        assert_equal(status, 404)
         assert_equal(len(self.api("recent")), 10)
         status, _, body = self.get("/api/nothing")
         assert_equal((status, json.loads(body)), (404, {"error": "not found"}))

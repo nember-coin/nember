@@ -147,6 +147,7 @@ class Index:
                 ntx INTEGER, size INTEGER, reward INTEGER, payee TEXT, tag TEXT);
             CREATE TABLE IF NOT EXISTS reorgs (seen INTEGER, fork_height INTEGER, depth INTEGER,
                 old_tip TEXT, new_tip TEXT);
+            CREATE INDEX IF NOT EXISTS blocks_payee ON blocks(payee);
         """)
         self.supply_cache = None
 
@@ -470,6 +471,8 @@ class Explorer:
             tag, payee, value = coinbase_info(b)
             return {"height": b["height"], "hash": b["hash"], "time": b["time"], "tx": [t["txid"] for t in b["tx"]],
                     "coinbase_tag": tag, "payee": payee, "paid_to_miner": fmt(value)}
+        if what == "mined":
+            return self.mined(arg)
         if what == "address":
             return {"address": arg, "balance": fmt(self.rpc("getaddressbalance", {"addresses": [arg]})["balance"])}
         if what == "status":
@@ -480,6 +483,14 @@ class Explorer:
                     for r in self.index.query("SELECT height, hash, time, tag, payee FROM blocks "
                                               "ORDER BY height DESC LIMIT ?", (n,))]
         return None
+
+    def mined(self, addr):
+        """Blocks whose coinbase paid this address: count, first and last."""
+        if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{26,35}", addr):
+            return None
+        count, first, last = self.index.query(
+            "SELECT COUNT(*), MIN(height), MAX(height) FROM blocks WHERE payee=? AND height>0", (addr,))[0]
+        return {"address": addr, "blocks": count, "first_height": first, "last_height": last}
 
     def status(self):
         """One call with everything a status display or monitoring tool needs."""

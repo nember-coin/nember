@@ -43,8 +43,8 @@ This allows for running ravend without having to do any manual configuration.
 `conf`, `pid`, and `wallet` accept relative paths which are interpreted as
 relative to the data directory. `wallet` *only* supports relative paths.
 
-For an example configuration file that describes the configuration settings,
-see `contrib/debian/examples/raven.conf`.
+For the available configuration settings, run `nemberd -help`. The node guide
+at https://nember.org/docs/node/ shows a typical `nember.conf`.
 
 Paths
 ---------------------------------

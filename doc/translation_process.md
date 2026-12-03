@@ -1,6 +1,8 @@
 Translations
 ============
 
+> **Nember:** the wallet ships in English only and the project does not use Transifex. `src/qt/locale/raven_en.ts` is the only translation file. The rest of this page is kept from Ravencoin for reference.
+
 The Ravencoin project has been designed to support multiple localisations. This makes adding new phrases, and completely new languages easily achievable. For managing all application translations, Ravencoin makes use of the Transifex online translation management tool.
 
 ### Helping to translate (using Transifex)
@@ -63,8 +65,6 @@ username = USERNAME
 **For Windows**
 
 Please see [http://docs.transifex.com/developer/client/setup#windows](http://docs.transifex.com/developer/client/setup#windows) for details on installation.
-
-The Transifex Raven project config file is included as part of the repo. It can be found at `.tx/config`, however you shouldn’t need change anything.
 
 ### Synchronising translations
 To assist in updating translations, we have created a script to help.

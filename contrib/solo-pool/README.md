@@ -73,6 +73,8 @@ Limits (protect the node, which checks every share):
 | `--max-per-ip` | 32 | connections from one IP address |
 | `--max-msgs-per-second` | 50 | per connection; more closes it |
 | `--auth-timeout` | 30 | seconds to log in |
+| `--idle-timeout` | 900 | a logged-in connection that sends nothing for this long is closed |
+| `--send-timeout` | 30 | a connection that does not read what the pool sends within this time is closed, so one stuck client cannot hold up new jobs for the others |
 | `--ban-bad-shares`, `--ban-seconds` | 50, 600 | an IP whose connection sends this many invalid shares (more than valid ones) is refused for this long |
 | `--max-checks` | 4 | shares checked by the node at the same time |
 

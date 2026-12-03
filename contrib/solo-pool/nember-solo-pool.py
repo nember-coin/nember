@@ -315,6 +315,7 @@ class Miner:
         self.window_start = time.time()
         self.window_shares = 0
         self.msg_window = (0, 0)             # (second, messages in it)
+        self.closed = False
 
     @property
     def name(self):
@@ -380,8 +381,8 @@ class Pool:
                     if clean:
                         log("new block template: height %d, bits %08x, %d transaction(s), reward %.8f"
                             % (tpl.height, tpl.bits, len(tpl.txids), tpl.value / 1e8))
-                    for m in list(self.miners):
-                        await self.send_job(m, clean)
+                    # Concurrently: one slow connection must not hold up the others.
+                    await asyncio.gather(*(self.send_job(m, clean) for m in list(self.miners)))
             except Exception as e:  # node restarting, no peers, still in IBD...
                 log("node: %s" % e)
             try:
@@ -401,10 +402,11 @@ class Pool:
             # A quiet miner gets easier shares, but not in its first minute: an old card
             # may still be building the 2.5 GB DAG.
             quiet = max(3 * self.args.share_interval, 60.0)
-            for m in list(self.miners):
-                if m.window_shares == 0 and now - m.window_start >= quiet:
-                    await self.set_share_hashes(m, retarget(m.share_hashes, 0, now - m.window_start,
-                                                            self.args.share_interval, self.args.min_share_hashes))
+            await asyncio.gather(*(
+                self.set_share_hashes(m, retarget(m.share_hashes, 0, now - m.window_start,
+                                                  self.args.share_interval, self.args.min_share_hashes))
+                for m in list(self.miners)
+                if m.window_shares == 0 and now - m.window_start >= quiet))
             for ip in [ip for ip, until in self.banned.items() if until < now]:
                 del self.banned[ip]
             if self.args.stats_file:
@@ -449,11 +451,25 @@ class Pool:
     # --- miner side --------------------------------------------------------
 
     async def send(self, miner, obj):
+        if miner.closed:
+            return
         try:
             miner.writer.write((json.dumps(obj) + "\n").encode())
-            await miner.writer.drain()
+            # A peer that stops reading would block drain() forever; drop it instead.
+            await asyncio.wait_for(miner.writer.drain(), self.args.send_timeout)
+        except asyncio.TimeoutError:
+            log("closing %s: not reading (send timeout %d s)" % (miner.ip, self.args.send_timeout))
+            self.drop(miner)
         except (ConnectionError, OSError):
-            self.miners.discard(miner)
+            self.drop(miner)
+
+    def drop(self, miner):
+        """Stop sending to a connection and abort it; handle_client cleans up."""
+        miner.closed = True
+        self.miners.discard(miner)
+        transport = miner.writer.transport
+        if transport is not None:
+            transport.abort()
 
     async def send_job(self, miner, clean):
         t = self.template
@@ -496,12 +512,16 @@ class Pool:
         log("miner connected from %s:%s" % peer[:2])
         try:
             while True:
-                # Until it has logged in, a connection gets auth_timeout seconds per line.
-                timeout = None if miner.script else self.args.auth_timeout
+                # Until it has logged in, a connection gets auth_timeout seconds per line;
+                # after that idle_timeout (vardiff keeps a working miner sending shares).
+                timeout = self.args.idle_timeout if miner.script else self.args.auth_timeout
                 try:
                     line = await asyncio.wait_for(reader.readline(), timeout)
                 except asyncio.TimeoutError:
-                    log("closing %s: no login within %d s" % (ip, self.args.auth_timeout))
+                    if miner.script:
+                        log("closing %s: idle for %d s" % (ip, self.args.idle_timeout))
+                    else:
+                        log("closing %s: no login within %d s" % (ip, self.args.auth_timeout))
                     break
                 except ValueError:      # line longer than the stream limit
                     log("closing %s: message too long" % ip)
@@ -580,6 +600,8 @@ class Pool:
         miner.script = bytes.fromhex(info["scriptPubKey"])
         reply["result"] = True
         await self.send(miner, reply)
+        if miner.closed:
+            return
         self.miners.add(miner)
         self.stats[address].workers.add(miner.worker or "default")
         miner.window_start = time.time()
@@ -717,6 +739,11 @@ def main():
     g.add_argument("--max-per-ip", type=int, default=32, help="connections per IP address (default 32)")
     g.add_argument("--max-msgs-per-second", type=int, default=50, help="per connection (default 50)")
     g.add_argument("--auth-timeout", type=float, default=30.0, help="seconds to log in (default 30)")
+    g.add_argument("--idle-timeout", type=float, default=900.0,
+                   help="close a logged-in connection that sends nothing for this many seconds (default 900)")
+    g.add_argument("--send-timeout", type=float, default=30.0,
+                   help="close a connection that does not read what the pool sends within this many seconds "
+                        "(default 30)")
     g.add_argument("--ban-bad-shares", type=int, default=50,
                    help="invalid shares (more than valid ones) before the IP is banned (default 50)")
     g.add_argument("--ban-seconds", type=float, default=600.0, help="ban length (default 600)")

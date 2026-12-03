@@ -10,6 +10,7 @@
 #include "arith_uint256.h"
 #include "blockencodings.h"
 #include "chainparams.h"
+#include "consensus/merkle.h"
 #include "consensus/validation.h"
 #include "hash.h"
 #include "init.h"
@@ -2747,13 +2748,30 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
         LogPrint(BCLog::NET, "received block %s peer=%d\n", pblock->GetHash().ToString(), pfrom->GetId());
 
+        // A block whose transactions do not match the header's merkle root is
+        // not the block the proof of work commits to. Reject it before it can
+        // touch the download state (CVE-2024-52921).
+        bool mutated = false;
+        const uint256 merkle_root = BlockMerkleRoot(*pblock, &mutated);
+        if (merkle_root != pblock->hashMerkleRoot || mutated) {
+            LOCK(cs_main);
+            Misbehaving(pfrom->GetId(), 100);
+            return error("received mutated block %s from peer=%d", pblock->GetHash().ToString(), pfrom->GetId());
+        }
+
         bool forceProcessing = false;
         const uint256 hash(pblock->GetHash());
         {
             LOCK(cs_main);
             // Also always process if we requested the block explicitly, as we may
             // need it even though it is not a candidate for a new best tip.
-            forceProcessing |= MarkBlockAsReceived(hash);
+            // Only the peer we asked may clear the download state; otherwise
+            // any peer could stall the download by sending a bad copy first.
+            const auto it_in_flight = mapBlocksInFlight.find(hash);
+            forceProcessing = it_in_flight != mapBlocksInFlight.end();
+            if (forceProcessing && it_in_flight->second.first == pfrom->GetId()) {
+                MarkBlockAsReceived(hash);
+            }
             // mapBlockSource is only used for sending reject messages and DoS scores,
             // so the race between here and cs_main in ProcessNewBlock is fine.
             mapBlockSource.emplace(hash, std::make_pair(pfrom->GetId(), true));

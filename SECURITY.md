@@ -25,6 +25,24 @@ Supported versions
 Only the latest release is supported. Security fixes are released as a new
 version.
 
+If something goes wrong
+-----------------------
+
+If a serious bug is found or the network is attacked (for example a chain
+split or a deep reorganisation), this is what happens:
+
+- A fixed release is published on GitHub as soon as it is built and tested,
+  with the reason in its release notes.
+- The same notice is posted on https://nember.org and in the Discord
+  announcements channel. Only these places and this repository speak for the
+  project; ignore files or links sent to you in private messages.
+- Fixes to the network rules are announced in advance whenever the situation
+  allows, as described in `doc/ALGORITHM-POLICY.md`.
+
+Pools and exchanges should run the latest release, wait for at least 60
+confirmations before crediting deposits, and pause payouts and withdrawals
+during an announced incident until the notice says it is over.
+
 Verifying releases
 ------------------
 

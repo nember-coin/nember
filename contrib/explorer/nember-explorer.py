@@ -509,6 +509,9 @@ def make_handler(ex, cors_origin=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "nember-explorer"
         sys_version = ""
+        # Close a connection that sends or reads nothing for 30 seconds, so slow
+        # or half-open clients cannot hold request threads open indefinitely.
+        timeout = 30
 
         def log_message(self, *a):
             pass  # no access log: visitor IP addresses are not stored

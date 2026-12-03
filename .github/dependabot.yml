@@ -1,0 +1,22 @@
+# Dependabot checks the pinned GitHub Actions and the Docker base image once a
+# month and opens at most one grouped pull request per ecosystem. Every pull
+# request runs the full build, so updates are batched to keep CI time low.
+# The depends/ system (C++ libraries) is not covered; it is reviewed by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /contrib/docker
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      docker:
+        patterns: ["*"]

@@ -411,24 +411,13 @@ void PaymentServer::handleURIOrFile(const QString& s)
         QUrlQuery uri((QUrl(s)));
         if (uri.hasQueryItem("r")) // payment request URI
         {
-            QByteArray temp;
-            temp.append(uri.queryItemValue("r").toUtf8());
-            QString decoded = QUrl::fromPercentEncoding(temp);
-            QUrl fetchUrl(decoded, QUrl::StrictMode);
-
-            if (fetchUrl.isValid())
-            {
-                qDebug() << "PaymentServer::handleURIOrFile: fetchRequest(" << fetchUrl << ")";
-                fetchRequest(fetchUrl);
-            }
-            else
-            {
-                qWarning() << "PaymentServer::handleURIOrFile: Invalid URL: " << fetchUrl;
-                Q_EMIT message(tr("URI handling"),
-                    tr("Payment request fetch URL is invalid: %1").arg(fetchUrl.toString()),
-                    CClientUIInterface::ICON_WARNING);
-            }
-
+            // BIP70 payment requests are disabled: fetching them pulled remote
+            // data through an old TLS stack and the parser has known crash bugs
+            // (CVE-2024-52918). Nothing is downloaded.
+            qWarning() << "PaymentServer::handleURIOrFile: BIP70 payment request ignored";
+            Q_EMIT message(tr("URI handling"),
+                tr("Payment requests (BIP70) are not supported. Ask the sender for a plain nember: address link instead."),
+                CClientUIInterface::ICON_WARNING);
             return;
         }
         else // normal URI
@@ -496,20 +485,10 @@ void PaymentServer::handleURIConnection()
 //
 bool PaymentServer::readPaymentRequestFromFile(const QString& filename, PaymentRequestPlus& request)
 {
-    QFile f(filename);
-    if (!f.open(QIODevice::ReadOnly)) {
-        qWarning() << QString("PaymentServer::%1: Failed to open %2").arg(__func__).arg(filename);
-        return false;
-    }
-
-    // BIP70 DoS protection
-    if (!verifySize(f.size())) {
-        return false;
-    }
-
-    QByteArray data = f.readAll();
-
-    return request.parse(data);
+    // BIP70 payment request files are disabled (see handleURIOrFile).
+    Q_UNUSED(request);
+    qWarning() << QString("PaymentServer::%1: BIP70 payment request file ignored: %2").arg(__func__).arg(filename);
+    return false;
 }
 
 bool PaymentServer::processPaymentRequest(const PaymentRequestPlus& request, SendCoinsRecipient& recipient)

@@ -56,6 +56,10 @@ static const unsigned int MAX_LOCATOR_SZ = 101;
 static const unsigned int MAX_ASSET_INV_SZ = 1024;
 /** The maximum number of new addresses to accumulate before announcing. */
 static const unsigned int MAX_ADDR_TO_SEND = 1000;
+/** Average number of addresses per second accepted from a single peer. */
+static const double MAX_ADDR_RATE_PER_SECOND = 0.1;
+/** Cap of the address token bucket; a GETADDR reply of MAX_ADDR_TO_SEND fits. */
+static const size_t MAX_ADDR_PROCESSING_TOKEN_BUCKET = MAX_ADDR_TO_SEND;
 /** Maximum length of incoming protocol messages (no message over 4 MB is currently acceptable). */
 static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 4 * 1000 * 1000;
 /** Maximum length of strSubVer in `version` message */
@@ -547,6 +551,8 @@ public:
     bool fInbound;
     bool m_manual_connection;
     int nStartingHeight;
+    uint64_t m_addr_processed;
+    uint64_t m_addr_rate_limited;
     uint64_t nSendBytes;
     mapMsgCmdSize mapSendBytesPerMsgCmd;
     uint64_t nRecvBytes;
@@ -687,6 +693,12 @@ public:
     std::vector<CAddress> vAddrToSend;
     CRollingBloomFilter addrKnown;
     bool fGetAddr;
+    // Rate limit for addresses received from this peer (CVE-2024-52919).
+    // Tokens accrue at MAX_ADDR_RATE_PER_SECOND; each processed address uses one.
+    double m_addr_token_bucket;
+    int64_t m_addr_token_timestamp;
+    std::atomic<uint64_t> m_addr_rate_limited;
+    std::atomic<uint64_t> m_addr_processed;
     std::set<uint256> setKnown;
     int64_t nNextAddrSend;
     int64_t nNextLocalAddrSend;

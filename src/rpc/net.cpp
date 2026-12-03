@@ -126,6 +126,8 @@ UniValue getpeerinfo(const JSONRPCRequest& request)
             "       ...\n"
             "    ],\n"
             "    \"whitelisted\": true|false, (boolean) Whether the peer is whitelisted\n"
+            "    \"addr_processed\": n,       (numeric) The total number of addresses processed from this peer\n"
+            "    \"addr_rate_limited\": n,    (numeric) The total number of addresses dropped by the rate limit\n"
             "    \"bytessent_per_msg\": {\n"
             "       \"addr\": n,              (numeric) The total bytes sent aggregated by message type\n"
             "       ...\n"
@@ -193,6 +195,8 @@ UniValue getpeerinfo(const JSONRPCRequest& request)
             obj.push_back(Pair("inflight", heights));
         }
         obj.push_back(Pair("whitelisted", stats.fWhitelisted));
+        obj.push_back(Pair("addr_processed", stats.m_addr_processed));
+        obj.push_back(Pair("addr_rate_limited", stats.m_addr_rate_limited));
 
         UniValue sendPerMsgCmd(UniValue::VOBJ);
         for (const mapMsgCmdSize::value_type &i : stats.mapSendBytesPerMsgCmd) {

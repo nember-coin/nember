@@ -1712,6 +1712,8 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             {
                 connman->PushMessage(pfrom, CNetMsgMaker(nSendVersion).Make(NetMsgType::GETADDR));
                 pfrom->fGetAddr = true;
+                // Allow one full reply to our own GETADDR.
+                pfrom->m_addr_token_bucket += MAX_ADDR_TO_SEND;
             }
             connman->MarkAddressGood(pfrom->addr);
         }
@@ -1819,10 +1821,34 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         std::vector<CAddress> vAddrOk;
         int64_t nNow = GetAdjustedTime();
         int64_t nSince = nNow - 10 * 60;
+
+        // Refill the address token bucket (CVE-2024-52919): a peer may not make
+        // us process and relay an unbounded stream of addresses.
+        const int64_t time_now_us = GetTimeMicros();
+        if (pfrom->m_addr_token_bucket < MAX_ADDR_PROCESSING_TOKEN_BUCKET) {
+            const int64_t time_diff_us = std::max<int64_t>(time_now_us - pfrom->m_addr_token_timestamp, 0);
+            const double increment = (time_diff_us / 1000000.0) * MAX_ADDR_RATE_PER_SECOND;
+            pfrom->m_addr_token_bucket = std::min<double>(pfrom->m_addr_token_bucket + increment, MAX_ADDR_PROCESSING_TOKEN_BUCKET);
+        }
+        pfrom->m_addr_token_timestamp = time_now_us;
+
+        uint64_t num_proc = 0;
+        uint64_t num_rate_limit = 0;
         for (CAddress& addr : vAddr)
         {
             if (interruptMsgProc)
                 return true;
+
+            // Apply the rate limit; whitelisted peers are exempt.
+            if (pfrom->m_addr_token_bucket < 1.0) {
+                if (!pfrom->fWhitelisted) {
+                    ++num_rate_limit;
+                    continue;
+                }
+            } else {
+                pfrom->m_addr_token_bucket -= 1.0;
+            }
+            ++num_proc;
 
             // We only bother storing full nodes, though this may include
             // things which we would not make an outbound connection to, in
@@ -1842,6 +1868,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             // Do not store addresses outside our network
             if (fReachable)
                 vAddrOk.push_back(addr);
+        }
+        pfrom->m_addr_processed += num_proc;
+        pfrom->m_addr_rate_limited += num_rate_limit;
+        if (num_rate_limit > 0) {
+            LogPrint(BCLog::NET, "Received addr: %u addresses (%u processed, %u rate-limited) peer=%d\n",
+                     vAddr.size(), num_proc, num_rate_limit, pfrom->GetId());
         }
         connman->AddNewAddresses(vAddrOk, pfrom->addr, 2 * 60 * 60);
         if (vAddr.size() < 1000)

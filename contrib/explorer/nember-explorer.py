@@ -244,14 +244,17 @@ main{padding:28px 24px 8px}
 h1,h2{font-family:var(--head);font-weight:500;line-height:1.15;letter-spacing:-.01em}
 h1{font-size:clamp(1.7rem,3vw,2.2rem);margin:.2em 0 .7em}h2{font-size:1.35rem;margin:1.6em 0 .6em}
 h1 .glow{color:var(--glow)}p{color:var(--snow-dim)}
-table{border-collapse:collapse;width:100%;margin:6px 0 20px;background:var(--slate-2);border:1px solid var(--slate);border-radius:10px;overflow:hidden}
+.tw{overflow-x:auto;margin:6px 0 20px;background:var(--slate-2);border:1px solid var(--slate);border-radius:10px}
+table{border-collapse:collapse;width:100%}
 td,th{padding:9px 14px;border-bottom:1px solid var(--slate);text-align:left;vertical-align:top}
 tr:last-child td{border-bottom:0}th{font:500 .9rem var(--head);color:var(--amber)}
 .mono,td.num{font-family:var(--mono);font-size:.92em;word-break:break-all}td.num{text-align:right}
 .ok,.bad,.warn{border:1px solid var(--slate);border-radius:10px;padding:14px 18px;margin:0 0 20px;background:var(--slate-2)}
 .ok{border-left:4px solid #5fb878}.bad{border-left:4px solid #e5533d;background:#2a1717}.warn{border-left:4px solid var(--amber)}
 footer{border-top:1px solid var(--slate);margin-top:36px;padding:28px 0 40px;color:var(--snow-dim);font-size:.9rem}
-@media (max-width:760px){nav{display:none}.hi{height:auto;padding:12px 0;flex-wrap:wrap}form{margin-left:0;width:100%}input{width:100%;max-width:none}}
+@media (max-width:760px){nav{display:none}.hi{height:auto;padding:12px 0;flex-wrap:wrap}form{margin-left:0;width:100%}input{width:100%;max-width:none}
+.wrap{padding:0 16px}main{padding:20px 16px 8px}td,th{padding:7px 9px}table{font-size:.9rem}
+.wide td,.wide th{white-space:nowrap}.wide .mono{word-break:normal}}
 """
 
 
@@ -284,12 +287,16 @@ def page(title, body, chain):
         esc(title), net, CSS, MARK, badge, body)
 
 
-def table(headers, rows, num=()):
-    out = ["<table><tr>%s</tr>" % "".join("<th>%s</th>" % h for h in headers)]
+def table(headers, rows, num=(), wide=False):
+    # The wrapper scrolls sideways on narrow screens, so a table never makes the
+    # whole page wider than the phone. wide=True: a list with many columns; on a
+    # phone its rows stay on one line instead of breaking every hash.
+    out = ["<div class=\"tw%s\"><table><tr>%s</tr>" % (" wide" if wide else "",
+                                                     "".join("<th>%s</th>" % h for h in headers))]
     for r in rows:
         out.append("<tr>%s</tr>" % "".join(
             "<td class=num>%s</td>" % c if i in num else "<td>%s</td>" % c for i, c in enumerate(r)))
-    out.append("</table>")
+    out.append("</table></div>")
     return "".join(out)
 
 
@@ -333,7 +340,7 @@ class Explorer:
         parts.append("<h2>Latest blocks</h2>")
         parts.append(table(["Height", "Hash", "Age", "Tx", "Reward (NEMB)", "Found by"], [
             [link("block", r[0], r[0]), link("block", r[1], r[1][:20] + "…"), ago(r[2]), r[3], fmt(r[4]),
-             esc(r[6]) + (" " if r[6] else "") + (link("address", r[5]) if r[5] else "")] for r in rows], num=(4,)))
+             esc(r[6]) + (" " if r[6] else "") + (link("address", r[5]) if r[5] else "")] for r in rows], num=(4,), wide=True))
         f = self.index.finders()
         parts.append("<h2>Who finds blocks</h2><p>Last %d blocks, by coinbase tag (a pool) or else by payout address.</p>"
                      % f["blocks"])
@@ -372,7 +379,7 @@ class Explorer:
                 % self.index.warn_depth)
         body += table(["When", "Fork height", "Blocks replaced", "Old tip", "New tip"], [
             [ago(r["seen"]), r["fork_height"], ("<b>%d</b>" if r["deep"] else "%d") % r["depth"],
-             esc(r["old_tip"][:20]) + "…", link("block", r["new_tip"], r["new_tip"][:20] + "…")] for r in rows]) \
+             esc(r["old_tip"][:20]) + "…", link("block", r["new_tip"], r["new_tip"][:20] + "…")] for r in rows], wide=True) \
             if rows else "<p>None.</p>"
         return page("Reorganisations", body, self.chain)
 
@@ -403,7 +410,7 @@ class Explorer:
             out = sum(to_favils(o["value"]) for o in t["vout"])
             rows.append([link("tx", t["txid"]), "coinbase" if "coinbase" in t["vin"][0] else len(t["vin"]),
                          len(t["vout"]), fmt(out)])
-        return table(["Transaction", "Inputs", "Outputs", "Output total (NEMB)"], rows, num=(3,))
+        return table(["Transaction", "Inputs", "Outputs", "Output total (NEMB)"], rows, num=(3,), wide=True)
 
     def tx(self, txid):
         t = self.rpc("getrawtransaction", txid, 1)

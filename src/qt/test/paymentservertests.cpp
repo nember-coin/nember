@@ -63,6 +63,15 @@ static SendCoinsRecipient handleRequest(PaymentServer* server, std::vector<unsig
     return sigCatcher.recipient;
 }
 
+// BIP70 payment request files are no longer opened by the wallet, so the
+// certificate checks below parse the request data directly.
+static SendCoinsRecipient parseRequest(const std::vector<unsigned char>& data)
+{
+    SendCoinsRecipient r;
+    r.paymentRequest.parse(QByteArray((const char*)data.data(), data.size()));
+    return r;
+}
+
 void PaymentServerTests::paymentServerTests()
 {
     SelectParams(CBaseChainParams::MAIN);
@@ -83,31 +92,33 @@ void PaymentServerTests::paymentServerTests()
     // This payment request validates directly against the
     // caCert1 certificate authority:
     data = DecodeBase64(paymentrequest1_cert1_BASE64);
-    r = handleRequest(server, data);
+    // Opening a BIP70 payment request file must not produce a payment.
+    QVERIFY(!handleRequest(server, data).paymentRequest.IsInitialized());
+    r = parseRequest(data);
     r.paymentRequest.getMerchant(caStore, merchant);
     QCOMPARE(merchant, QString("testmerchant.org"));
 
     // Signed, but expired, merchant cert in the request:
     data = DecodeBase64(paymentrequest2_cert1_BASE64);
-    r = handleRequest(server, data);
+    r = parseRequest(data);
     r.paymentRequest.getMerchant(caStore, merchant);
     QCOMPARE(merchant, QString(""));
 
     // 10-long certificate chain, all intermediates valid:
     data = DecodeBase64(paymentrequest3_cert1_BASE64);
-    r = handleRequest(server, data);
+    r = parseRequest(data);
     r.paymentRequest.getMerchant(caStore, merchant);
     QCOMPARE(merchant, QString("testmerchant8.org"));
 
     // Long certificate chain, with an expired certificate in the middle:
     data = DecodeBase64(paymentrequest4_cert1_BASE64);
-    r = handleRequest(server, data);
+    r = parseRequest(data);
     r.paymentRequest.getMerchant(caStore, merchant);
     QCOMPARE(merchant, QString(""));
 
     // Validly signed, but by a CA not in our root CA list:
     data = DecodeBase64(paymentrequest5_cert1_BASE64);
-    r = handleRequest(server, data);
+    r = parseRequest(data);
     r.paymentRequest.getMerchant(caStore, merchant);
     QCOMPARE(merchant, QString(""));
 
@@ -115,7 +126,7 @@ void PaymentServerTests::paymentServerTests()
     caStore = X509_STORE_new();
     PaymentServer::LoadRootCAs(caStore);
     data = DecodeBase64(paymentrequest1_cert1_BASE64);
-    r = handleRequest(server, data);
+    r = parseRequest(data);
     r.paymentRequest.getMerchant(caStore, merchant);
     QCOMPARE(merchant, QString(""));
 

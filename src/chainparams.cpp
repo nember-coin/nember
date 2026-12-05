@@ -227,10 +227,11 @@ public:
 
 
         // The best chain should have at least this much work
-        consensus.nMinimumChainWork = uint256S("0x00"); // Nember: new chain, set once mainnet has history
+        // Nember: chain work at block 5000 (2026-12-05), read from two independently synced nodes.
+        consensus.nMinimumChainWork = uint256S("0x0000000000000000000000000000000000000000000000000000406e6973daeb");
 
-        // By default assume that the signatures in ancestors of this block are valid. Block# 1040000
-        consensus.defaultAssumeValid = uint256S("0x00"); // Nember: new chain
+        // By default assume that the signatures in ancestors of this block are valid. Block# 5000
+        consensus.defaultAssumeValid = uint256S("0x0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79");
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
@@ -274,15 +275,16 @@ public:
 
         checkpointData = (CCheckpointData) {
             {
-                // Nember: no checkpoints yet (new chain)
+                { 5000, uint256S("0x0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79")},
             }
         };
 
         chainTxData = ChainTxData{
-            // Nember: new chain, no transaction history yet
-            0,
-            0,
-            0
+            // Data as of block 0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79 (height 5000)
+            1796483719, // * UNIX timestamp of last known number of transactions
+            5001,       // * total number of transactions between genesis and that timestamp
+                        //   (the tx=... number in the SetBestChain debug.log lines)
+            0.0203      // * estimated number of transactions per second after that timestamp
         };
 
         /** RVN Start **/

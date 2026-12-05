@@ -16,6 +16,40 @@ Base
 Entries
 -------
 
+### 11. Checkpoint and minimum chain work; more security fixes (v4.8.4, 2026-12-05)
+
+- **What:**
+  - Mainnet checkpoint at block 5000
+    (`0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79`),
+    `nMinimumChainWork` set to the chain work at that block
+    (`0x406e6973daeb`), `defaultAssumeValid` set to that block, and
+    `chainTxData` filled in. The values were read from two nodes that synced
+    the chain independently, and agree.
+  - Three more fixes from Bitcoin Core, each in its own commit:
+
+    | Issue | CVE | Change |
+    | --- | --- | --- |
+    | A peer can flood the node with `addr` messages | CVE-2024-52919 | each peer gets a token bucket of 0.1 addresses per second (cap 1000), addresses beyond it are dropped before they are stored or relayed, whitelisted peers are exempt (idea of Bitcoin Core PR #22387); counters `addr_processed` and `addr_rate_limited` in `getpeerinfo` |
+    | A mutated block from one peer clears the download state other peers rely on | CVE-2024-52921 | a block whose transactions do not match its merkle root (or is otherwise mutated) is rejected and the sender punished before it touches the download state, and only the peer we asked for the block may clear its in-flight entry (Bitcoin Core PRs #27608, #29412) |
+    | The wallet fetches and opens BIP70 payment requests from URLs | CVE-2024-52918 | `nember-qt` shows a warning for such links and files and does not download or parse them (Bitcoin Core removed BIP70 in 0.20); plain `nember:` address links work as before |
+
+  - `KAWPOWHash()` and `getkawpowhash` use the shared, thread-safe ethash
+    epoch context (PR #14). Before, several RPC threads could replace the
+    context while another thread was hashing with it, and `nemberd` crashed
+    (SIGSEGV) when a pool sent shares right after start.
+- **Why:** with no checkpoint and `nMinimumChainWork = 0`, a peer can feed a
+  new node a long chain of cheap headers and fill its memory
+  (CVE-2019-25220, CVE-2024-52916). The checkpoint and minimum chain work make
+  a syncing node ignore header chains with less work than the real one. The
+  other fixes close known remote crash or resource issues.
+- **Consensus impact:** the checkpoint makes nodes refuse any chain that does
+  not contain block 5000 with the hash above. Block 5000 was more than 300
+  blocks deep when it was chosen, far below the 60-block reorganisation limit,
+  so the real chain is not affected. All other changes leave block and
+  transaction validity unchanged; nodes with and without them stay on the same
+  chain.
+- **Testing:** see the pull request and the release notes.
+
 ### 10. P2P security fixes from Bitcoin Core (2026-12-03)
 
 - **What:** Ravencoin v4.8.0 is based on Bitcoin Core 0.15 and never took the

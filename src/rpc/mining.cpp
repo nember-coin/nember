@@ -795,15 +795,14 @@ static UniValue getkawpowhash(const JSONRPCRequest& request) {
         fCheckTarget = true;
     }
 
-    static ethash::epoch_context_ptr context{nullptr, nullptr};
-
-    // Get the context from the block height
-    const auto epoch_number = ethash::get_epoch_number(nHeight);
-    if (!context || context->epoch_number != epoch_number)
-        context = ethash::create_epoch_context(epoch_number);
+    // Shared, thread-safe epoch context. RPC calls run on several threads; a
+    // function-local static was replaced by one call while another still
+    // hashed with it, and nemberd crashed (SIGSEGV) when a pool sent shares
+    // right after start or across an epoch change.
+    const auto& context = ethash::get_global_epoch_context(ethash::get_epoch_number(nHeight));
 
     // ProgPow hash
-    const auto result = progpow::hash(*context, nHeight, header_hash, nNonce);
+    const auto result = progpow::hash(context, nHeight, header_hash, nNonce);
 
     uint256 mined_mix_hash = uint256S(to_hex(result.mix_hash));
     uint256 mined_final_hash = uint256S(to_hex(result.final_hash));

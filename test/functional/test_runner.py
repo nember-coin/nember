@@ -172,6 +172,7 @@ BASE_SCRIPTS= [
     'p2p_mempool.py',
     'rpc_named_arguments.py',
     'rpc_uptime.py',
+    'rpc_getkawpowhash_threads.py',
     'rpc_assettransfer.py',
     'feature_loadblock.py',
     'p2p_leak_tx.py'

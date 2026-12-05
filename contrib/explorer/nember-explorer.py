@@ -223,38 +223,132 @@ class Index:
 # --------------------------------------------------------------------------
 # Web pages
 
+TARGET_SPACING = 60  # seconds: the chain's target block time (nPowTargetSpacing)
+
+# Files under /static/: the website's Space Grotesk fonts (SIL OFL 1.1) and their
+# licence. Nothing is loaded from another host; without them the page falls back
+# to system fonts.
+STATIC_FILES = {
+    "SpaceGrotesk-Regular.woff2": "font/woff2",
+    "SpaceGrotesk-Medium.woff2": "font/woff2",
+    "SpaceGrotesk-Bold.woff2": "font/woff2",
+    "SpaceGrotesk-OFL.txt": "text/plain; charset=utf-8",
+}
+STATIC_DIRS = (os.path.join(os.path.dirname(os.path.abspath(__file__)), "static"),
+               "/usr/local/share/nember-explorer/static")
+
+CSP_HTML = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+CSP_OTHER = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
+
+
+def load_static(directory=None):
+    """Reads the /static/ files into memory once; a missing file is simply not served."""
+    dirs = [directory] if directory else STATIC_DIRS
+    files = {}
+    for d in dirs:
+        for name, ctype in STATIC_FILES.items():
+            path = os.path.join(d, name)
+            if name not in files and os.path.isfile(path):
+                with open(path, "rb") as f:
+                    files[name] = (f.read(), ctype)
+    return files
+
+
+# Same colours, fonts and shapes as the website (nember.org style.css).
 CSS = """
+@font-face{font-family:"Space Grotesk";src:url(/static/SpaceGrotesk-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url(/static/SpaceGrotesk-Medium.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url(/static/SpaceGrotesk-Bold.woff2) format("woff2");font-weight:600 700;font-display:swap}
 :root{--coal:#14161A;--slate:#2A2E35;--slate-2:#1C1F24;--glow:#FF6A2B;--amber:#F5A524;--snow:#F2EFEA;
---snow-dim:#B9B5AE;--frost:#8FB8D8;--head:"Space Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
---body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,monospace}
-*{box-sizing:border-box}
-body{margin:0;background:var(--coal);color:var(--snow);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased}
+--snow-dim:#B9B5AE;--frost:#8FB8D8;--ok:#5FB878;--bad:#E5533D;--ember:#B8401A;
+--head:"Space Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+--body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+--mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,monospace;--r:14px}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--coal);color:var(--snow);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased;
+background-image:radial-gradient(900px 340px at 50% -160px,rgba(255,106,43,.10),transparent 70%);background-repeat:no-repeat}
 a{color:var(--frost);text-underline-offset:3px;text-decoration:none}a:hover{color:var(--snow);text-decoration:underline}
 :focus-visible{outline:2px solid var(--amber);outline-offset:3px;border-radius:4px}
-.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
-header{position:sticky;top:0;z-index:10;background:rgba(20,22,26,.92);border-bottom:1px solid var(--slate)}
-.hi{display:flex;align-items:center;gap:22px;height:68px}
-.brand{display:flex;align-items:center;gap:10px;color:var(--snow);font:500 1.35rem var(--head);letter-spacing:.02em}
-.brand:hover{text-decoration:none;color:var(--snow)}.brand svg{height:34px;width:34px}
-.brand small{font:500 .8rem var(--body);color:var(--amber);border:1px solid var(--slate);border-radius:999px;padding:2px 10px;letter-spacing:0}
-nav{display:flex;gap:22px}nav a{color:var(--snow-dim);font-size:.95rem}
-form{margin-left:auto}input{background:var(--slate-2);color:var(--snow);border:1px solid var(--slate);border-radius:10px;
-padding:8px 12px;width:340px;max-width:60vw;font:inherit;font-size:.92rem}input:focus{border-color:var(--amber);outline:none}
-main{padding:28px 24px 8px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+header{position:sticky;top:0;z-index:10;background:rgba(20,22,26,.88);-webkit-backdrop-filter:blur(8px);
+backdrop-filter:blur(8px);border-bottom:1px solid var(--slate)}
+.hi{display:flex;align-items:center;gap:22px;height:76px}
+.brand{display:flex;align-items:center;gap:12px;flex:none}.brand:hover{text-decoration:none}
+.logo{display:block;height:52px;width:auto;aspect-ratio:648/220}
+.tag{font:500 .76rem var(--body);color:var(--amber);border:1px solid var(--slate);border-radius:999px;padding:2px 10px;white-space:nowrap}
+nav{display:flex;gap:22px}nav a{color:var(--snow-dim);font-size:.95rem;white-space:nowrap}
+nav a:hover,nav a.on{color:var(--snow);text-decoration:none}nav a.on{box-shadow:0 2px 0 var(--glow)}
+form{margin-left:auto;flex:0 1 340px;min-width:0}
+input{width:100%;background:var(--slate-2);color:var(--snow);border:1px solid var(--slate);border-radius:10px;
+padding:9px 12px;font:inherit;font-size:.92rem}input:focus{border-color:var(--amber);outline:none}
+input::placeholder{color:#8A877F}
+main{padding:34px 24px 8px}
 h1,h2{font-family:var(--head);font-weight:500;line-height:1.15;letter-spacing:-.01em}
-h1{font-size:clamp(1.7rem,3vw,2.2rem);margin:.2em 0 .7em}h2{font-size:1.35rem;margin:1.6em 0 .6em}
-h1 .glow{color:var(--glow)}p{color:var(--snow-dim)}
-.tw{overflow-x:auto;margin:6px 0 20px;background:var(--slate-2);border:1px solid var(--slate);border-radius:10px}
-table{border-collapse:collapse;width:100%}
-td,th{padding:9px 14px;border-bottom:1px solid var(--slate);text-align:left;vertical-align:top}
-tr:last-child td{border-bottom:0}th{font:500 .9rem var(--head);color:var(--amber)}
+h1{font-size:clamp(1.7rem,3vw,2.3rem);margin:0 0 .35em;overflow-wrap:anywhere}h1 .glow{color:var(--glow)}
+h2{font-size:1.25rem;margin:0}p{color:var(--snow-dim)}
+.eyebrow{font:500 .76rem var(--head);letter-spacing:.14em;text-transform:uppercase;color:var(--amber);margin:0 0 .45rem}
+.lead{margin:0 0 1.5rem;max-width:64ch}
+.sec{margin-top:34px}.sh{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;margin:0 0 12px}
+.sh p{margin:0;font-size:.9rem}
+.card{background:var(--slate-2);border:1px solid var(--slate);border-radius:var(--r);padding:18px 20px}
 .mono,td.num{font-family:var(--mono);font-size:.92em;word-break:break-all}td.num{text-align:right}
-.ok,.bad,.warn{border:1px solid var(--slate);border-radius:10px;padding:14px 18px;margin:0 0 20px;background:var(--slate-2)}
-.ok{border-left:4px solid #5fb878}.bad{border-left:4px solid #e5533d;background:#2a1717}.warn{border-left:4px solid var(--amber)}
-footer{border-top:1px solid var(--slate);margin-top:36px;padding:28px 0 40px;color:var(--snow-dim);font-size:.9rem}
-@media (max-width:760px){nav{display:none}.hi{height:auto;padding:12px 0;flex-wrap:wrap}form{margin-left:0;width:100%}input{width:100%;max-width:none}
-.wrap{padding:0 16px}main{padding:20px 16px 8px}td,th{padding:7px 9px}table{font-size:.9rem}
+.idline{font-family:var(--mono);font-size:.92rem;word-break:break-all;color:var(--snow-dim);margin:0 0 1.4rem}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.kpi{background:var(--slate-2);border:1px solid var(--slate);border-radius:var(--r);padding:16px 18px;min-width:0;display:flex;flex-direction:column}
+.kpi .k{font:500 .74rem var(--head);letter-spacing:.1em;text-transform:uppercase;color:var(--snow-dim)}
+.kpi .v{font:500 1.6rem/1.25 var(--mono);color:var(--snow);margin:4px 0 2px;overflow-wrap:anywhere}
+.kpi .v small{font-size:.55em;color:var(--snow-dim);margin-left:4px}
+.kpi .s{font-size:.86rem;color:var(--snow-dim)}
+.kpi.good{box-shadow:inset 3px 0 0 var(--ok)}.kpi.badk{border-color:var(--bad);background:#2A1717;box-shadow:inset 3px 0 0 var(--bad)}
+.kpi.good .v{color:#9BD6AC}.kpi.badk .v{color:#FF8D7A}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:7px;vertical-align:1px}
+.badk .dot{background:var(--bad)}.up{color:var(--glow)}.down{color:var(--frost)}
+.ribbon{display:grid;grid-template-columns:repeat(50,minmax(0,1fr));gap:3px}
+.ribbon a{display:block;aspect-ratio:1;border-radius:3px;background:var(--slate)}
+.ribbon a:hover{outline:2px solid var(--snow);outline-offset:1px}
+.q0{background:var(--frost)}.q1{background:var(--amber)}.q2{background:var(--glow)}.q3{background:var(--ember)}
+.ribbon a.q0{background:var(--frost)}.ribbon a.q1{background:var(--amber)}.ribbon a.q2{background:var(--glow)}.ribbon a.q3{background:var(--ember)}
+.legend{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:.84rem;color:var(--snow-dim);margin-top:12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.legend .tg{display:inline-block;width:16px;height:0;border-top:2px dashed var(--snow);margin-right:6px;vertical-align:middle}
+.chart{position:relative;height:220px;margin:8px 0 0 44px}
+.chart svg{display:block;width:100%;height:100%;overflow:visible}
+.chart .y{position:absolute;left:-44px;width:36px;white-space:nowrap;text-align:right;font:.72rem/1 var(--mono);color:var(--snow-dim);transform:translateY(-50%)}
+.f0{fill:var(--frost)}.f1{fill:var(--amber)}.f2{fill:var(--glow)}.f3{fill:var(--ember)}
+.chart a:hover rect{fill:var(--snow)}.grid{stroke:var(--slate)}.target{stroke:var(--snow)}
+.xl{display:flex;justify-content:space-between;font:.72rem var(--mono);color:var(--snow-dim);margin:8px 0 0 44px}
+.shares{display:grid;gap:14px}
+.share{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 14px;align-items:baseline}
+.share .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share .n .mono{word-break:normal}.share .pool{font-family:var(--mono);color:var(--amber)}
+.share .c{font-family:var(--mono);font-size:.86rem;color:var(--snow-dim);white-space:nowrap}
+.track{grid-column:1/-1;height:8px;background:var(--slate);border-radius:999px;overflow:hidden}
+.fill{height:100%;min-width:4px;border-radius:999px;background:linear-gradient(90deg,var(--amber),var(--glow))}
+.tw{overflow-x:auto;background:var(--slate-2);border:1px solid var(--slate);border-radius:var(--r)}
+table{border-collapse:collapse;width:100%}
+td,th{padding:10px 16px;border-bottom:1px solid var(--slate);text-align:left;vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font:500 .74rem var(--head);letter-spacing:.1em;text-transform:uppercase;color:var(--snow-dim);background:rgba(42,46,53,.35)}
+tbody tr:hover td{background:rgba(42,46,53,.35)}
+.kv td:first-child{color:var(--snow-dim);width:28%;white-space:nowrap}
+.ok,.bad,.warn{border:1px solid var(--slate);border-radius:var(--r);padding:14px 18px;margin:0 0 20px;background:var(--slate-2)}
+.ok{box-shadow:inset 4px 0 0 var(--ok)}.bad{box-shadow:inset 4px 0 0 var(--bad);background:#2A1717}.warn{box-shadow:inset 4px 0 0 var(--amber)}
+.pager{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 1.4rem}
+.btn{display:inline-block;padding:7px 14px;border:1px solid var(--slate);border-radius:10px;color:var(--snow);font-size:.92rem}
+.btn:hover{border-color:var(--amber);text-decoration:none;color:var(--snow)}
+footer{border-top:1px solid var(--slate);margin-top:52px;padding:30px 0 44px;color:var(--snow-dim);font-size:.9rem}
+.fi{display:flex;gap:18px 40px;justify-content:space-between;flex-wrap:wrap}.fi p{margin:0 0 .6em;max-width:70ch}
+.fi .logo{height:40px}
+@media (max-width:1000px){header{position:static}.hi{height:auto;padding-top:10px;padding-bottom:12px;flex-wrap:wrap;gap:8px 18px}form{order:4;flex:1 1 100%;margin-left:0}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi.wide2{grid-column:1/-1}
 .wide td,.wide th{white-space:nowrap}.wide .mono{word-break:normal}}
+@media (max-width:760px){.hi{gap:8px 14px}
+.logo{height:44px}nav{order:3;width:100%;gap:20px;overflow-x:auto}form{order:4;flex:1 1 100%;margin-left:0}
+.wrap{padding:0 16px}main{padding:22px 16px 8px}.card{padding:14px}
+.kpis{gap:10px}.kpi{padding:12px 14px}.kpi .v{font-size:1.2rem}
+.ribbon{grid-template-columns:repeat(25,minmax(0,1fr))}.chart{height:160px}
+td,th{padding:7px 9px}table{font-size:.9rem}.kv td:first-child{white-space:normal;width:auto}}
 """
 
 
@@ -266,38 +360,56 @@ def link(kind, value, text=None):
     return '<a class="mono" href="/%s/%s">%s</a>' % (kind, esc(value), esc(text if text is not None else value))
 
 
-# The Nember mark (brand/nember-mark.svg), inline so the page loads nothing else.
-MARK = '<svg viewBox="12 12 76 76" aria-hidden="true"><rect x="20" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="71" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="31.0" y="14.00" width="3" height="18" rx="1" fill="#F5A524"/><rect x="35.3" y="20.75" width="3" height="18" rx="1" fill="#F79F25"/><rect x="39.6" y="27.50" width="3" height="18" rx="1" fill="#F99826"/><rect x="43.9" y="34.25" width="3" height="18" rx="1" fill="#FA9027"/><rect x="48.2" y="41.00" width="3" height="18" rx="1" fill="#FB8828"/><rect x="52.5" y="47.75" width="3" height="18" rx="1" fill="#FC7F29"/><rect x="56.8" y="54.50" width="3" height="18" rx="1" fill="#FD762A"/><rect x="61.1" y="61.25" width="3" height="18" rx="1" fill="#FE6D29"/><rect x="65.4" y="68.00" width="3" height="18" rx="1" fill="#FF5A1F"/></svg>'
+# The website's header lockup (brand/nember-logo-header-dark.svg: the B1 coin as
+# the letter N, then "ember"), text already outlined. Inline, so the page loads
+# no image; only Inkscape ids and whitespace were removed.
+LOGO = """<svg class="logo" role="img" aria-label="Nember" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 648 220"><svg x="0" y="0" width="220" height="220" viewBox="0 0 200 200"><defs><radialGradient id="nl-face" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#22262D"/><stop offset="1" stop-color="#14161A"/></radialGradient><radialGradient id="nl-halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FF6A2B" stop-opacity=".38"/><stop offset=".55" stop-color="#FF6A2B" stop-opacity=".08"/><stop offset="1" stop-color="#FF6A2B" stop-opacity="0"/></radialGradient><linearGradient x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#FF6A2B"/></linearGradient><linearGradient x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#FF5A1F"/></linearGradient></defs><circle cx="100" cy="100" r="98" fill="url(#nl-face)"/><line x1="151.42" y1="38.72" x2="161.06" y2="27.23" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="155.57" y1="42.45" x2="165.99" y2="31.66" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="159.45" y1="46.47" x2="170.60" y2="36.43" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="163.04" y1="50.75" x2="174.86" y2="41.51" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="166.32" y1="55.26" x2="178.76" y2="46.88" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="169.28" y1="60.00" x2="182.27" y2="52.50" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="171.90" y1="64.93" x2="185.39" y2="58.35" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="174.17" y1="70.03" x2="188.08" y2="64.41" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="176.08" y1="75.28" x2="190.35" y2="70.64" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="177.62" y1="80.65" x2="192.18" y2="77.02" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="178.78" y1="86.11" x2="193.56" y2="83.50" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.56" y1="91.64" x2="194.48" y2="90.07" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.95" y1="97.21" x2="194.94" y2="96.68" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.95" y1="102.79" x2="194.94" y2="103.32" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.56" y1="108.36" x2="194.48" y2="109.93" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="178.78" y1="113.89" x2="193.56" y2="116.50" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="177.62" y1="119.35" x2="192.18" y2="122.98" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="176.08" y1="124.72" x2="190.35" y2="129.36" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="174.17" y1="129.97" x2="188.08" y2="135.59" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="171.90" y1="135.07" x2="185.39" y2="141.65" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="169.28" y1="140.00" x2="182.27" y2="147.50" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="166.32" y1="144.74" x2="178.76" y2="153.12" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="163.04" y1="149.25" x2="174.86" y2="158.49" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="159.45" y1="153.53" x2="170.60" y2="163.57" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="40.55" y1="153.53" x2="29.40" y2="163.57" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="36.96" y1="149.25" x2="25.14" y2="158.49" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="33.68" y1="144.74" x2="21.24" y2="153.12" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="30.72" y1="140.00" x2="17.73" y2="147.50" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="28.10" y1="135.07" x2="14.61" y2="141.65" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="25.83" y1="129.97" x2="11.92" y2="135.59" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="23.92" y1="124.72" x2="9.65" y2="129.36" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="22.38" y1="119.35" x2="7.82" y2="122.98" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="21.22" y1="113.89" x2="6.44" y2="116.50" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.44" y1="108.36" x2="5.52" y2="109.93" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.05" y1="102.79" x2="5.06" y2="103.32" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.05" y1="97.21" x2="5.06" y2="96.68" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.44" y1="91.64" x2="5.52" y2="90.07" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="21.22" y1="86.11" x2="6.44" y2="83.50" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="22.38" y1="80.65" x2="7.82" y2="77.02" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="23.92" y1="75.28" x2="9.65" y2="70.64" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="25.83" y1="70.03" x2="11.92" y2="64.41" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="28.10" y1="64.93" x2="14.61" y2="58.35" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="30.72" y1="60.00" x2="17.73" y2="52.50" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="33.68" y1="55.26" x2="21.24" y2="46.88" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="36.96" y1="50.75" x2="25.14" y2="41.51" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="40.55" y1="46.47" x2="29.40" y2="36.43" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="44.43" y1="42.45" x2="34.01" y2="31.66" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="48.58" y1="38.72" x2="38.94" y2="27.23" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><circle cx="100" cy="100" r="75" fill="#14161A" stroke="#2A2E35" stroke-width="1.5"/><circle cx="100" cy="100" r="74" fill="url(#nl-halo)"/><path d="M19,100 A81,81 0 0,1 181,100" fill="none"/><path style="font-weight:700;font-size:20px;font-family:'Space Grotesk', Inter, 'Segoe UI', Arial, sans-serif;letter-spacing:2;text-anchor:middle;fill:#f5a524" d="m 58.699894,30.112621 -6.308156,-12.498287 4.481529,-2.261924 7.97891,9.638744 0.321384,-0.16221 -5.497107,-10.891364 2.32111,-1.171514 6.308156,12.498286 -4.481528,2.261925 -7.97891,-9.638745 -0.321385,0.16221 5.497108,10.891364 z m 13.971346,-6.479807 -4.024898,-13.40896 8.620046,-2.5874341 0.689982,2.2986788 -6.091498,1.8284533 0.960225,3.198995 5.555141,-1.667458 0.689982,2.298679 -5.55514,1.667458 0.994725,3.313928 6.206432,-1.862952 0.689983,2.298678 z M 85.280248,19.996381 84.027187,6.052571 88.90752,5.6139996 92.409761,17.548434 92.768316,17.516212 94.08665,5.148577 98.966983,4.7100056 100.22004,18.653816 97.670319,18.882947 96.590896,6.8713504 96.232341,6.903572 94.921396,19.129979 90.578896,19.520218 87.109106,7.7234319 86.75055,7.7556535 87.829973,19.76725 Z m 19.219262,-1.073337 0.2914,-2.301625 1.82543,0.231117 1.17569,-9.2858687 -1.82543,-0.2311176 0.29141,-2.3016257 7.14298,0.9043734 q 1.90479,0.2411662 2.93502,1.3392677 1.03274,1.0782598 0.82674,2.705271 l -0.0251,0.1984159 q -0.12058,0.952397 -0.55561,1.522268 -0.43251,0.550029 -0.97126,0.824533 -0.51639,0.257174 -0.97049,0.340798 l -0.0452,0.357149 q 0.42145,0.174316 0.89462,0.576939 0.47569,0.382782 0.75496,1.04309 0.29911,0.662821 0.17351,1.654901 l -0.0251,0.198416 q -0.22106,1.746061 -1.51481,2.570082 -1.29124,0.80418 -3.15635,0.568038 z m 5.47952,-7.612018 2.42067,0.306482 q 0.81351,0.102998 1.38215,-0.248359 0.58848,-0.348846 0.68142,-1.082985 l 0.0251,-0.198416 q 0.0955,-0.753981 -0.37018,-1.2161289 -0.46313,-0.4819895 -1.29647,-0.5874997 l -2.42068,-0.3064821 z m -0.73355,5.793748 2.46036,0.311506 q 0.85319,0.108022 1.42183,-0.243335 0.58847,-0.348846 0.68645,-1.122668 l 0.0251,-0.198416 q 0.098,-0.773823 -0.36515,-1.255812 -0.46313,-0.48199 -1.33616,-0.592524 l -2.46036,-0.311507 z m 10.73946,4.285997 4.15078,-13.3705288 8.59534,2.6683568 -0.71157,2.29209 -6.07404,-1.885638 -0.99025,3.189826 5.53922,1.719608 -0.71157,2.29209 -5.53921,-1.719607 -1.02584,3.304431 6.18865,1.921216 -0.71157,2.292091 z m 12.39938,4.196489 6.36695,-12.46844 5.41486,2.765074 q 1.1756,0.600312 1.83919,1.455676 0.66359,0.855363 0.7625,1.849052 0.0989,0.993688 -0.41954,2.008976 l -0.10915,0.213744 q -0.57303,1.12216 -1.46212,1.543961 -0.88909,0.421801 -1.83654,0.34221 l -0.16372,0.320617 q 0.69429,0.39945 0.84967,1.062667 0.16447,0.645406 -0.21755,1.393512 l -2.0829,4.078961 -2.35119,-1.200624 1.91009,-3.740532 q 0.21829,-0.427489 0.12317,-0.812913 -0.0773,-0.376329 -0.59386,-0.640102 l -3.27742,-1.673598 -2.40125,4.702383 z m 5.84392,-5.639206 2.8143,1.437111 q 0.83717,0.427495 1.52767,0.21868 0.71742,-0.217531 1.09943,-0.965637 l 0.091,-0.178121 q 0.38202,-0.748106 0.14629,-1.429894 -0.22662,-0.6996 -1.0816,-1.136191 l -2.81431,-1.437111 z" aria-label="NEMBER"/><path d="M4.5,100 A95.5,95.5 0 0,0 195.5,100" fill="none"/><path style="font-weight:700;font-size:20px;font-family:'Space Grotesk', Inter, 'Segoe UI', Arial, sans-serif;letter-spacing:2;text-anchor:middle;fill:#f5a524" d="m 51.268083,182.30671 6.443763,-12.42891 4.456654,2.31055 -3.147252,12.11046 0.319601,0.16569 5.615279,-10.83091 2.308227,1.1967 -6.443763,12.42891 -4.456653,-2.31054 3.147251,-12.11046 -0.319601,-0.1657 -5.615279,10.83091 z m 13.866235,6.7014 4.525776,-13.2483 8.516762,2.90943 -0.775848,2.27113 -6.018511,-2.05599 -1.079721,3.16066 5.48858,1.87497 -0.775848,2.27113 -5.488579,-1.87496 -1.118514,3.27422 6.132069,2.09479 -0.775847,2.27114 z m 15.659306,4.54994 2.175431,-11.39419 -4.007611,-0.76515 0.450089,-2.35742 10.608381,2.02541 -0.450089,2.35741 -4.00761,-0.76515 -2.175432,11.39419 z m 11.511031,1.85171 -1.661608,-14.02229 2.619788,0.0333 1.205073,12.17633 0.359971,0.005 1.914673,-12.13661 4.559628,0.0581 1.60504,12.18142 0.35997,0.005 1.51471,-12.1417 2.61979,0.0334 -2.01809,13.97544 -4.55964,-0.0581 -1.641468,-12.46191 -0.359971,-0.005 -1.958235,12.41607 z m 24.126645,-1.04969 q -2.60086,0.45289 -4.38477,-0.69814 -1.78734,-1.17073 -2.25053,-3.8307 l -0.57642,-3.31019 q -0.46319,-2.65997 0.82664,-4.34625 1.28641,-1.70597 3.88727,-2.15887 2.60086,-0.4529 4.3882,0.71783 1.78391,1.15103 2.2471,3.811 l 0.57642,3.31019 q 0.46319,2.65997 -0.82321,4.36595 -1.28984,1.68628 -3.8907,2.13918 z m -0.40487,-2.32502 q 1.45806,-0.2539 2.11837,-1.24182 0.66031,-0.98792 0.41327,-2.40657 l -0.60386,-3.46782 q -0.24704,-1.41865 -1.20242,-2.12523 -0.95538,-0.70658 -2.41343,-0.45268 -1.43836,0.25047 -2.11837,1.24182 -0.66031,0.98793 -0.41327,2.40658 l 0.60386,3.46781 q 0.24704,1.41866 1.20242,2.12523 0.97508,0.70315 2.41343,0.45268 z m 10.21859,-0.0761 -4.54079,-13.24315 5.75131,-1.97201 q 1.24864,-0.42813 2.32486,-0.31085 1.07622,0.11727 1.85947,0.73672 0.78326,0.61944 1.15301,1.69781 l 0.0778,0.22703 q 0.40867,1.19188 0.0941,2.12432 -0.31458,0.93244 -1.03024,1.5584 l 0.11676,0.34054 q 0.76972,-0.22164 1.3546,0.12754 0.57838,0.33026 0.85083,1.12485 l 1.48549,4.3324 -2.49728,0.85627 -1.36224,-3.97295 q -0.15569,-0.45405 -0.49893,-0.6535 -0.32433,-0.20594 -0.87298,-0.0178 l -3.48105,1.19358 1.71252,4.99456 z m 0.006,-8.12108 2.98917,-1.02492 q 0.88919,-0.30488 1.2189,-0.94651 0.34215,-0.66703 0.0697,-1.46162 l -0.0649,-0.18919 q -0.27245,-0.79459 -0.92651,-1.0989 -0.66055,-0.32323 -1.56865,-0.0119 l -2.98917,1.02492 z m 13.72692,3.0321 -6.50204,-12.39853 2.33801,-1.2261 2.58224,4.92399 0.31882,-0.1672 1.43843,-7.0325 2.99336,-1.56978 -1.96739,8.82298 8.64654,3.48266 -3.08192,1.61622 -6.74719,-2.8753 -0.31882,0.1672 2.63797,5.03026 z" aria-label="NETWORK"/><g transform="translate(100 100) scale(1.2222) translate(-50 -50)"><rect x="20" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="71" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="31.0" y="14.00" width="3" height="18" rx="1" fill="#F5A524"/><rect x="35.3" y="20.75" width="3" height="18" rx="1" fill="#F79F25"/><rect x="39.6" y="27.50" width="3" height="18" rx="1" fill="#F99826"/><rect x="43.9" y="34.25" width="3" height="18" rx="1" fill="#FA9027"/><rect x="48.2" y="41.00" width="3" height="18" rx="1" fill="#FB8828"/><rect x="52.5" y="47.75" width="3" height="18" rx="1" fill="#FC7F29"/><rect x="56.8" y="54.50" width="3" height="18" rx="1" fill="#FD762A"/><rect x="61.1" y="61.25" width="3" height="18" rx="1" fill="#FE6D29"/><rect x="65.4" y="68.00" width="3" height="18" rx="1" fill="#FF5A1F"/></g></svg><path d="m 264.366,160.33199 q -10.212,0 -17.94,-4.278 -7.728,-4.416 -12.006,-12.282 -4.278,-7.866 -4.278,-18.216 v -1.656 q 0,-10.488 4.278,-18.354 4.278,-7.865996 11.868,-12.143996 7.59,-4.416 17.388,-4.416 9.522,0 16.836,4.14 7.314,4.14 11.454,11.729996 4.14,7.452 4.14,17.664 v 4.968 h -54.924 q 0.276,10.902 6.762,17.112 6.624,6.072 16.698,6.072 8.694,0 13.386,-3.864 4.692,-4.002 7.176,-9.66 l 9.384,4.554 q -2.07,4.278 -5.658,8.556 -3.588,4.278 -9.522,7.176 -5.934,2.898 -15.042,2.898 z m -23.046,-41.814 h 43.746 q -0.552,-9.384 -6.486,-14.628 -5.796,-5.243996 -14.904,-5.243996 -9.246,0 -15.18,5.243996 -5.934,5.244 -7.176,14.628 z m 75.83014,39.882 V 90.917994 h 10.626 v 8.418 h 1.932 q 1.932,-3.588 6.348,-6.624 4.416,-3.036 12.42,-3.036 7.866,0 12.696,3.45 4.83,3.45 7.176,8.417996 h 1.932 q 2.208,-4.967996 6.9,-8.417996 4.83,-3.45 13.524,-3.45 10.074,0 16.422,6.21 6.486,6.071996 6.486,16.835996 v 45.678 h -10.902 v -44.712 q 0,-6.762 -4.002,-10.626 -3.864,-4.001996 -10.902,-4.001996 -7.452,0 -12.282,4.829996 -4.692,4.83 -4.692,13.938 v 40.572 h -10.902 v -44.712 q 0,-6.762 -4.002,-10.626 -3.864,-4.001996 -10.902,-4.001996 -7.452,0 -12.282,4.829996 -4.692,4.83 -4.692,13.938 v 40.572 z m 158.07808,1.932 q -10.626,0 -16.422,-4.002 -5.658,-4.002 -8.418,-9.108 h -1.932 v 11.178 h -10.626 V 61.799994 h 10.902 v 39.743996 h 1.932 q 2.484,-4.691996 8.142,-8.555996 5.796,-4.002 16.422,-4.002 8.832,0 16.008,4.278 7.314,4.14 11.592,12.005996 4.278,7.728 4.278,18.492 v 1.794 q 0,10.902 -4.416,18.63 -4.278,7.728 -11.592,12.006 -7.176,4.14 -15.87,4.14 z m -2.898,-9.66 q 10.35,0 16.974,-6.624 6.624,-6.762 6.624,-18.768 v -1.242 q 0,-12.006 -6.624,-18.63 -6.624,-6.761996 -16.974,-6.761996 -10.488,0 -17.112,6.761996 -6.624,6.624 -6.624,18.63 v 1.242 q 0,12.006 6.624,18.768 6.762,6.624 17.112,6.624 z m 87.28389,9.66 q -10.212,0 -17.94,-4.278 -7.728,-4.416 -12.006,-12.282 -4.278,-7.866 -4.278,-18.216 v -1.656 q 0,-10.488 4.278,-18.354 4.278,-7.865996 11.868,-12.143996 7.59,-4.416 17.388,-4.416 9.522,0 16.836,4.14 7.314,4.14 11.454,11.729996 4.14,7.452 4.14,17.664 v 4.968 h -54.924 q 0.276,10.902 6.762,17.112 6.624,6.072 16.698,6.072 8.694,0 13.386,-3.864 4.692,-4.002 7.176,-9.66 l 9.384,4.554 q -2.07,4.278 -5.658,8.556 -3.588,4.278 -9.522,7.176 -5.934,2.898 -15.042,2.898 z m -23.046,-41.814 h 43.746 q -0.552,-9.384 -6.486,-14.628 -5.796,-5.243996 -14.904,-5.243996 -9.246,0 -15.18,5.243996 -5.934,5.244 -7.176,14.628 z m 75.8301,39.882 V 90.917994 h 10.626 v 8.28 h 1.932 q 3.312,-8.556 15.318,-8.556 h 8.004 v 9.935996 h -8.694 q -7.452,0 -11.868,4.14 -4.416,4.002 -4.416,12.558 v 41.124 z" style="font-size:138px;font-family:'Space Grotesk';letter-spacing:2;fill:#f2efea" aria-label="ember"/></svg>"""
+
+NAV = (("/", "Blocks"), ("/supply", "Supply"), ("/reorgs", "Reorgs"))
 
 
-def page(title, body, chain):
+def page(title, body, chain, active=None):
     net = {"main": "", "test": "testnet", "regtest": "regtest"}[chain]
-    badge = "<small>%s explorer</small>" % net if net else "<small>explorer</small>"
+    badge = "<span class=tag>%s explorer</span>" % net if net else "<span class=tag>explorer</span>"
+    nav = "".join("<a href=%s%s>%s</a>" % (href, " class=on aria-current=page" if href == active else "", name)
+                  for href, name in NAV)
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<meta name=color-scheme content=dark><meta name=theme-color content='#14161A'>"
             "<title>%s · Nember %s explorer</title><style>%s</style></head><body>"
-            "<header><div class='wrap hi'><a class=brand href=/>%s Nember %s</a>"
-            "<nav><a href=/>Blocks</a><a href=/supply>Supply</a><a href=/reorgs>Reorgs</a></nav>"
+            "<header><div class='wrap hi'><a class=brand href=/ aria-label='Nember explorer home'>%s%s</a>"
+            "<nav aria-label=Explorer>%s<a href=https://nember.org/ rel=noopener>nember.org ↗</a></nav>"
             "<form action=/search role=search><input name=q aria-label=Search "
             "placeholder='Block height, hash, transaction or address'></form></div></header>"
-            "<main class=wrap>%s</main><footer><div class=wrap>Old cards. Warm homes. "
-            "Experimental software; coins may have no value. This page stores no visitor data. "
-            "Check every number yourself: <a href=/api/supply>/api/supply</a>, <a href=/api/finders>/api/finders</a>, "
-            "<a href=/api/reorgs>/api/reorgs</a>.</div></footer></body></html>") % (
-        esc(title), net, CSS, MARK, badge, body)
+            "<main class=wrap>%s</main><footer><div class='wrap fi'><div>"
+            "<p>Old cards. Warm homes. Nothing wasted.</p>"
+            "<p>Experimental software; coins may have no value. This page stores no visitor data: no cookies, "
+            "no access log, no scripts. Check every number yourself: <a href=/api/supply>/api/supply</a>, "
+            "<a href=/api/finders>/api/finders</a>, <a href=/api/reorgs>/api/reorgs</a>.</p>"
+            "<p><a href=https://nember.org/ rel=noopener>nember.org</a> · Font: Space Grotesk "
+            "(<a href=/static/SpaceGrotesk-OFL.txt>SIL OFL</a>)</p></div>%s</div></footer></body></html>") % (
+        esc(title), net, CSS, LOGO, badge, nav, body, LOGO.replace('aria-label="Nember"', 'aria-hidden="true"', 1))
 
 
-def table(headers, rows, num=(), wide=False):
+def table(headers, rows, num=(), wide=False, cls=""):
     # The wrapper scrolls sideways on narrow screens, so a table never makes the
     # whole page wider than the phone. wide=True: a list with many columns; on a
     # phone its rows stay on one line instead of breaking every hash.
-    out = ["<div class=\"tw%s\"><table><tr>%s</tr>" % (" wide" if wide else "",
-                                                     "".join("<th>%s</th>" % h for h in headers))]
+    classes = "tw" + (" wide" if wide else "") + (" " + cls if cls else "")
+    out = ['<div class="%s"><table>' % classes]
+    if headers:
+        out.append("<thead><tr>%s</tr></thead>" % "".join("<th>%s</th>" % h for h in headers))
+    out.append("<tbody>")
     for r in rows:
         out.append("<tr>%s</tr>" % "".join(
             "<td class=num>%s</td>" % c if i in num else "<td>%s</td>" % c for i, c in enumerate(r)))
-    out.append("</table></div>")
+    out.append("</tbody></table></div>")
     return "".join(out)
+
+
+def kv(rows, num=()):
+    """A two-column table of labels and values, without a header row."""
+    return table(None, rows, num=num, cls="kv")
 
 
 def ago(t):
@@ -306,6 +418,33 @@ def ago(t):
         if s >= n:
             return "%d %s ago" % (s // n, unit)
     return "%d s ago" % s
+
+
+def utc(t):
+    return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(t))
+
+
+def hashrate(h):
+    for unit in ("H/s", "kH/s", "MH/s", "GH/s", "TH/s"):
+        if h < 1000:
+            break
+        h /= 1000.0
+    return "%.2f" % h, unit
+
+
+def speed_class(seconds):
+    """Colour bucket for a block time: quick, near the target, slow, very slow."""
+    if seconds < TARGET_SPACING / 2:
+        return 0
+    if seconds <= TARGET_SPACING * 1.5:
+        return 1
+    if seconds <= TARGET_SPACING * 3:
+        return 2
+    return 3
+
+
+SPEED_LEGEND = ("<div class=legend><span><i class=q0></i>under 30 s</span><span><i class=q1></i>30–90 s</span>"
+                "<span><i class=q2></i>90–180 s</span><span><i class=q3></i>over 180 s</span>%s</div>")
 
 
 class Explorer:
@@ -322,45 +461,140 @@ class Explorer:
                 "<b class=mono>%s NEMB</b> (difference %s). <a href=/supply>How this is checked</a></div>"
                 % (s["height"], s["utxo_total"], s["scheduled_max"], s["difference"]))
 
+    def recent_times(self, n):
+        """The latest n blocks, oldest first, each with the seconds since the block before it."""
+        rows = self.index.query("SELECT height, hash, time FROM blocks ORDER BY height DESC LIMIT ?", (n + 1,))[::-1]
+        return [(h, hsh, t, t - rows[i - 1][2]) for i, (h, hsh, t) in enumerate(rows) if i > 0]
+
+    def kpis(self, info, mining, times, finders):
+        s = self.index.supply()
+        tip = self.index.query("SELECT time FROM blocks ORDER BY height DESC LIMIT 1")
+        tiles = []
+
+        def tile(key, value, sub, cls=""):
+            tiles.append("<div class='kpi%s'><span class=k>%s</span><span class=v>%s</span><span class=s>%s</span></div>"
+                         % (cls, key, value, sub))
+
+        tile("Height", info["blocks"], "last block %s" % ago(tip[0][0]) if tip else "indexing…")
+        last50 = times[-50:]
+        if last50:
+            avg = sum(x[3] for x in last50) / float(len(last50))
+            diff = 100.0 * (avg - TARGET_SPACING) / TARGET_SPACING
+            trend = "<span class=%s>%+.0f %%</span>" % ("up" if diff > 0 else "down", diff) if abs(diff) >= 1 else "on target"
+            tile("Average block time", "%.0f<small>s</small>" % avg,
+                 "last %d blocks · target %d s · %s" % (len(last50), TARGET_SPACING, trend))
+        else:
+            tile("Average block time", "–", "target %d s" % TARGET_SPACING)
+        rate, unit = hashrate(float(mining.get("networkhashps", 0)))
+        tile("Network hashrate", "%s<small>%s</small>" % (rate, unit), "estimate from recent blocks")
+        conns = self.rpc("getconnectioncount")
+        tile("Difficulty", "%.6g" % float(info["difficulty"]),
+             "this node has %d connection%s" % (conns, "" if conns == 1 else "s"))
+        tile("Block finders", len(finders["finders"]), "different finders in the last %d blocks" % finders["blocks"])
+        if s["ok"]:
+            tile("Coins in existence", esc(s["utxo_total"]),
+                 "<span class=dot></span>Supply check passed: the schedule allows %s. <a href=/supply>How</a>"
+                 % esc(s["scheduled_max"]), " good wide2")
+        else:
+            tile("Coins in existence", esc(s["utxo_total"]),
+                 "<span class=dot></span>WARNING: the schedule allows only %s. <a href=/supply>Details</a>"
+                 % esc(s["scheduled_max"]), " badk wide2")
+        return "<div class=kpis>%s</div>" % "".join(tiles)
+
+    def ribbon(self, times):
+        cells = "".join(
+            "<a class=q%d href=/block/%d title='Block %d · %d s after the block before · %s' "
+            "aria-label='Block %d, %d seconds'></a>" % (speed_class(dt), h, h, dt, utc(t), h, dt)
+            for h, _, t, dt in times)
+        return ("<section class=sec><div class=sh><h2>Last %d blocks</h2><p>Each square is a block, newest on the "
+                "right, coloured by the time since the block before it.</p></div><div class=card>"
+                "<div class=ribbon>%s</div>%s</div></section>" % (len(times), cells, SPEED_LEGEND % ""))
+
+    def chart(self, times):
+        if not times:
+            return ""
+        top = max(TARGET_SPACING * 2, min(TARGET_SPACING * 6, max(max(0, x[3]) for x in times)))
+        top = -(-top // TARGET_SPACING) * TARGET_SPACING  # round up to a whole minute
+        n, w, hgt = len(times), 10, 100.0
+        y = lambda v: hgt - hgt * min(max(v, 0), top) / top  # noqa: E731
+        parts = ["<svg viewBox='0 0 %d %d' preserveAspectRatio=none role=img aria-label='Block times of the last %d "
+                 "blocks'>" % (n * w, hgt, n)]
+        labels = []
+        for v in range(0, top + 1, TARGET_SPACING):
+            parts.append("<line class=grid x1='0' x2='%d' y1='%.2f' y2='%.2f' vector-effect='non-scaling-stroke'/>" % (n * w, y(v), y(v)))
+            labels.append("<span class=y style='top:%.2f%%'>%d s</span>" % (y(v), v))
+        for i, (h, _, t, dt) in enumerate(times):
+            top_y = y(dt)
+            parts.append("<a href=/block/%d><title>Block %d: %d s after the block before (%s)</title>"
+                         "<rect class='f%d' x='%d' y='%.2f' width='%d' height='%.2f' rx='1'/></a>"
+                         % (h, h, dt, utc(t), speed_class(dt), i * w + 1, min(top_y, hgt - 0.8), w - 2,
+                            max(hgt - top_y, 0.8)))
+        parts.append("<line class='target' x1='0' x2='%d' y1='%.2f' y2='%.2f' stroke-width='2' stroke-dasharray='6 5' "
+                     "vector-effect='non-scaling-stroke'/></svg>" % (n * w, y(TARGET_SPACING), y(TARGET_SPACING)))
+        return ("<section class=sec><div class=sh><h2>Block times</h2><p>Seconds between blocks; the dashed line is "
+                "the %d s target. Difficulty adjusts every block to keep the average near it.</p></div>"
+                "<div class=card><div class=chart>%s%s</div><div class=xl><span>block %d</span><span>block %d</span>"
+                "</div>%s</div></section>" % (TARGET_SPACING, "".join(labels), "".join(parts), times[0][0],
+                                              times[-1][0], SPEED_LEGEND % "<span><i class=tg></i>60 s target</span>"))
+
+    def finder_bars(self, f, limit=12):
+        rows = []
+        for x in f["finders"][:limit]:
+            name = (link("address", x["finder"]) if not x["finder"].startswith("/")
+                    else "<span class=pool>%s</span>" % esc(x["finder"]))
+            rows.append("<div class=share><span class=n>%s</span><span class=c>%d blocks · %.1f %%</span>"
+                        "<div class=track><div class=fill style='width:%.1f%%'></div></div></div>"
+                        % (name, x["blocks"], x["percent"], x["percent"]))
+        rest = f["finders"][limit:]
+        if rest:
+            rows.append("<p>and %d more finders with %d blocks together (<a href=/api/finders>all</a>)</p>"
+                        % (len(rest), sum(x["blocks"] for x in rest)))
+        return ("<section class=sec><div class=sh><h2>Who finds blocks</h2><p>Last %d blocks, by coinbase tag "
+                "(a pool) or else by payout address.</p></div><div class='card shares'>%s</div></section>"
+                % (f["blocks"], "".join(rows) or "<p>No blocks yet.</p>"))
+
     def home(self):
         info = self.rpc("getblockchaininfo")
         mining = self.rpc("getmininginfo")
-        parts = ["<h1>Nember <span class=glow>%s</span> explorer</h1>" % {"main": "", "test": "testnet", "regtest": "regtest"}[self.chain],
-                 self.supply_box()]
+        net = {"main": "", "test": "testnet", "regtest": "regtest"}[self.chain]
+        parts = ["<p class=eyebrow>Nember Network%s</p>" % (" · " + net if net else ""),
+                 "<h1>Block explorer</h1><p class=lead>Read straight from a Nember node. Every block, every coin, "
+                 "and every number on this page can be checked on your own node.</p>"]
+        if not self.index.supply()["ok"]:
+            parts.append(self.supply_box())
         deep = [r for r in self.index.reorgs() if r["deep"]]
         if deep:
             r = deep[0]
             parts.append("<div class=warn><b>Deep chain reorganisation seen</b>: %d blocks replaced above height %d, %s. "
                          "<a href=/reorgs>All reorganisations</a></div>" % (r["depth"], r["fork_height"], ago(r["seen"])))
-        parts.append(table(["Height", "Difficulty", "Network hashrate", "Connections"], [[
-            info["blocks"], "%.6g" % float(info["difficulty"]),
-            "%.2f MH/s" % (float(mining.get("networkhashps", 0)) / 1e6), self.rpc("getconnectioncount")]]))
+        times = self.recent_times(100)
+        f = self.index.finders()
+        parts.append(self.kpis(info, mining, times, f))
+        if times:
+            parts.append(self.ribbon(times[-50:]))
         rows = self.index.query("SELECT height, hash, time, ntx, reward, payee, tag FROM blocks "
                                 "ORDER BY height DESC LIMIT 25")
-        parts.append("<h2>Latest blocks</h2>")
+        parts.append("<section class=sec><div class=sh><h2>Latest blocks</h2></div>")
         parts.append(table(["Height", "Hash", "Age", "Tx", "Reward (NEMB)", "Found by"], [
             [link("block", r[0], r[0]), link("block", r[1], r[1][:20] + "…"), ago(r[2]), r[3], fmt(r[4]),
              esc(r[6]) + (" " if r[6] else "") + (link("address", r[5]) if r[5] else "")] for r in rows], num=(4,), wide=True))
-        f = self.index.finders()
-        parts.append("<h2>Who finds blocks</h2><p>Last %d blocks, by coinbase tag (a pool) or else by payout address.</p>"
-                     % f["blocks"])
-        parts.append(table(["Finder", "Blocks", "Share"], [
-            [link("address", x["finder"]) if not x["finder"].startswith("/") else esc(x["finder"]),
-             x["blocks"], "%.1f %%" % x["percent"]] for x in f["finders"][:20]], num=(1, 2)))
-        parts.append("<p><a href=/reorgs>Chain reorganisations seen by this explorer</a></p>")
-        return page("Blocks", "".join(parts), self.chain)
+        parts.append("</section>")
+        parts.append(self.chart(times))
+        parts.append(self.finder_bars(f))
+        parts.append("<p class=sec><a href=/reorgs>Chain reorganisations seen by this explorer</a></p>")
+        return page("Blocks", "".join(parts), self.chain, "/")
 
     def supply(self):
         s = self.index.supply()
         p = CHAINS[self.chain]
-        body = ("<h1>Supply check</h1>" + self.supply_box() +
-                table(["", "NEMB"], [
+        body = ("<p class=eyebrow>Honesty check</p><h1>Supply check</h1>" + self.supply_box() +
+                kv([
                     ["Coins that exist now (node: <span class=mono>gettxoutsetinfo</span> total_amount)", s["utxo_total"]],
                     ["Most the reward schedule allows for blocks 1–%d" % s["height"], s["scheduled_max"]],
                     ["Difference (must be 0 or negative)", s["difference"]],
                     ["Reward of the next block", s["next_block_reward"]]], num=(1,)) +
-                "<h2>The schedule</h2><p>Block reward: 25 NEMB, halved every %d blocks, never below 1 NEMB. "
-                "Slow start: during the first %d blocks the reward grows linearly from 0, block h gets "
+                "<section class=sec><h2>The schedule</h2><p>Block reward: 25 NEMB, halved every %d blocks, never "
+                "below 1 NEMB. Slow start: during the first %d blocks the reward grows linearly from 0, block h gets "
                 "<span class=mono>floor(25 NEMB × h / %d)</span>. The genesis block's output cannot be spent and is "
                 "not counted. Same rule as <span class=mono>GetBlockSubsidy()</span> in "
                 "<span class=mono>src/validation.cpp</span>.</p>"
@@ -368,20 +602,21 @@ class Explorer:
                 "full reward, and coins sent to unspendable outputs are burnt. They can never be more: every node "
                 "rejects a block whose coinbase pays more than the reward plus fees.</p>"
                 "<p>Check it yourself on your own node: <span class=mono>nember-cli gettxoutsetinfo</span>, "
-                "or as JSON: <a href=/api/supply>/api/supply</a>.</p>") % (p["halving"], p["slow_start"], p["slow_start"] or 1)
-        return page("Supply", body, self.chain)
+                "or as JSON: <a href=/api/supply>/api/supply</a>.</p></section>") % (
+                    p["halving"], p["slow_start"], p["slow_start"] or 1)
+        return page("Supply", body, self.chain, "/supply")
 
     def reorgs(self):
         rows = self.index.reorgs()
-        body = ("<h1>Chain reorganisations</h1><p>Seen by this explorer since it started indexing. "
-                "Short ones (1–2 blocks) happen when two miners find a block at almost the same time. "
-                "%d or more blocks is shown as a warning. Nodes refuse reorganisations deeper than 60 blocks.</p>"
-                % self.index.warn_depth)
+        body = ("<p class=eyebrow>Chain history</p><h1>Chain reorganisations</h1><p class=lead>Seen by this explorer "
+                "since it started indexing. Short ones (1–2 blocks) happen when two miners find a block at almost the "
+                "same time. %d or more blocks is shown as a warning. Nodes refuse reorganisations deeper than 60 "
+                "blocks.</p>" % self.index.warn_depth)
         body += table(["When", "Fork height", "Blocks replaced", "Old tip", "New tip"], [
             [ago(r["seen"]), r["fork_height"], ("<b>%d</b>" if r["deep"] else "%d") % r["depth"],
              esc(r["old_tip"][:20]) + "…", link("block", r["new_tip"], r["new_tip"][:20] + "…")] for r in rows], wide=True) \
-            if rows else "<p>None.</p>"
-        return page("Reorganisations", body, self.chain)
+            if rows else "<div class=ok>None seen.</div>"
+        return page("Reorganisations", body, self.chain, "/reorgs")
 
     def get_block(self, ident):
         if ident.isdigit():
@@ -392,7 +627,7 @@ class Explorer:
         b = self.get_block(ident)
         tag, payee, value = coinbase_info(b)
         rows = [["Height", b["height"]], ["Hash", "<span class=mono>%s</span>" % esc(b["hash"])],
-                ["Time", time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(b["time"]))],
+                ["Time", "%s (%s)" % (utc(b["time"]), ago(b["time"]))],
                 ["Confirmations", b["confirmations"]], ["Difficulty", "%.6g" % float(b["difficulty"])],
                 ["Size", "%d bytes" % b["size"]], ["Coinbase tag", esc(tag) or "–"],
                 ["Paid to miner", "%s NEMB%s" % (fmt(value), (" to " + link("address", payee)) if payee else "")]]
@@ -400,9 +635,16 @@ class Explorer:
             rows.append(["Previous", link("block", b["previousblockhash"])])
         if "nextblockhash" in b:
             rows.append(["Next", link("block", b["nextblockhash"])])
-        body = "<h1>Block %d</h1>" % b["height"] + table(["", ""], rows)
-        body += "<h2>Transactions (%d)</h2>" % len(b["tx"]) + self.tx_list(b["tx"])
-        return page("Block %d" % b["height"], body, self.chain)
+        pager = []
+        if "previousblockhash" in b:
+            pager.append("<a class=btn href=/block/%d>← Block %d</a>" % (b["height"] - 1, b["height"] - 1))
+        if "nextblockhash" in b:
+            pager.append("<a class=btn href=/block/%d>Block %d →</a>" % (b["height"] + 1, b["height"] + 1))
+        body = ("<p class=eyebrow>Block</p><h1>Block %d</h1><div class=pager>%s</div>" % (b["height"], "".join(pager))
+                + kv(rows))
+        body += ("<section class=sec><div class=sh><h2>Transactions (%d)</h2></div>" % len(b["tx"]) +
+                 self.tx_list(b["tx"]) + "</section>")
+        return page("Block %d" % b["height"], body, self.chain, "/")
 
     def tx_list(self, txs):
         rows = []
@@ -430,8 +672,10 @@ class Explorer:
         rows = [["Txid", "<span class=mono>%s</span>" % esc(t["txid"])],
                 ["Block", link("block", t["blockhash"]) if "blockhash" in t else "not yet in a block (mempool)"],
                 ["Confirmations", t.get("confirmations", 0)], ["Size", "%d bytes" % t["size"]]]
-        body = ("<h1>Transaction</h1>" + table(["", ""], rows) + "<h2>Inputs</h2>" +
-                table(["Spends", "From"], ins) + "<h2>Outputs</h2>" + table(["#", "To", "NEMB"], outs, num=(2,)))
+        body = ("<p class=eyebrow>Transaction</p><h1>Transaction</h1>" + kv(rows) +
+                "<section class=sec><div class=sh><h2>Inputs</h2></div>" + table(["Spends", "From"], ins) +
+                "</section><section class=sec><div class=sh><h2>Outputs</h2></div>" +
+                table(["#", "To", "NEMB"], outs, num=(2,)) + "</section>")
         return page("Transaction", body, self.chain)
 
     def address(self, addr):
@@ -442,14 +686,16 @@ class Explorer:
             bal = self.rpc("getaddressbalance", {"addresses": [addr]})
             txids = self.rpc("getaddresstxids", {"addresses": [addr]})
         except RuntimeError:
-            body = ("<h1>Address</h1><p class=mono>%s</p><div class=warn>This node has no address index "
-                    "(<span class=mono>addressindex=1</span>), so balances cannot be shown.</div>" % esc(addr))
+            body = ("<p class=eyebrow>Address</p><h1>Address</h1><p class=idline>%s</p><div class=warn>This node has "
+                    "no address index (<span class=mono>addressindex=1</span>), so balances cannot be shown.</div>"
+                    % esc(addr))
             return page("Address", body, self.chain)
         mined = self.index.query("SELECT COUNT(*) FROM blocks WHERE payee=?", (addr,))[0][0]
         rows = [["Balance", fmt(bal["balance"]) + " NEMB"], ["Received in total", fmt(bal["received"]) + " NEMB"],
                 ["Transactions", len(txids)], ["Blocks found", mined]]
-        body = ("<h1>Address</h1><p class=mono>%s</p>" % esc(addr) + table(["", ""], rows, num=(1,)) +
-                "<h2>Latest transactions</h2>" + table(["Transaction"], [[link("tx", t)] for t in txids[::-1][:50]]))
+        body = ("<p class=eyebrow>Address</p><h1>Address</h1><p class=idline>%s</p>" % esc(addr) + kv(rows, num=(1,)) +
+                "<section class=sec><div class=sh><h2>Latest transactions</h2></div>" +
+                table(["Transaction"], [[link("tx", t)] for t in txids[::-1][:50]]) + "</section>")
         return page("Address", body, self.chain)
 
     def search(self, q):
@@ -512,7 +758,8 @@ class Explorer:
                 "supply_ok": s["ok"], "next_block_reward": s["next_block_reward"]}
 
 
-def make_handler(ex, cors_origin=None):
+def make_handler(ex, cors_origin=None, static_files=None):
+    static_files = static_files or {}
     class Handler(BaseHTTPRequestHandler):
         server_version = "nember-explorer"
         sys_version = ""
@@ -524,7 +771,7 @@ def make_handler(ex, cors_origin=None):
             pass  # no access log: visitor IP addresses are not stored
 
         def send(self, code, body, ctype="text/html; charset=utf-8", location=None, cors=False):
-            data = body.encode()
+            data = body if isinstance(body, bytes) else body.encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             if cors and cors_origin:
@@ -532,7 +779,7 @@ def make_handler(ex, cors_origin=None):
                 self.send_header("Access-Control-Allow-Origin", cors_origin)
                 self.send_header("Vary", "Origin")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+            self.send_header("Content-Security-Policy", CSP_HTML if ctype.startswith("text/html") else CSP_OTHER)
             self.send_header("X-Content-Type-Options", "nosniff")
             if location:
                 self.send_header("Location", location)
@@ -561,6 +808,11 @@ def make_handler(ex, cors_origin=None):
                     return self.send(200, ex.home())
                 if parts[0] == "api" and len(parts) >= 2:
                     return self.send_api(parts[1], parts[2][:100] if len(parts) > 2 else "")
+                if parts[0] == "static" and len(parts) == 2:
+                    f = static_files.get(parts[1])
+                    if f:
+                        return self.send(200, f[0], f[1])
+                    return self.send(404, "not found", "text/plain; charset=utf-8")
                 if parts == ["supply"]:
                     return self.send(200, ex.supply())
                 if parts == ["reorgs"]:
@@ -597,6 +849,7 @@ def main():
     p.add_argument("--db", default="explorer.sqlite", help="index file (default explorer.sqlite)")
     p.add_argument("--warn-depth", type=int, default=6, help="reorgs this deep are shown as a warning (default 6)")
     p.add_argument("--poll", type=float, default=5, help="seconds between checks for new blocks")
+    p.add_argument("--static", metavar="DIR", help="folder with the /static/ font files (default: next to this script)")
     p.add_argument("--cors-origin", metavar="URL",
                    help="a website allowed to read /api/ from a browser, e.g. https://example.org (default: none)")
     args = p.parse_args()
@@ -620,7 +873,7 @@ def main():
     threading.Thread(target=sync_loop, daemon=True).start()
 
     port = args.port or c["port"]
-    server = ThreadingHTTPServer((args.host, port), make_handler(Explorer(rpc, index, name), args.cors_origin))
+    server = ThreadingHTTPServer((args.host, port), make_handler(Explorer(rpc, index, name), args.cors_origin, load_static(args.static)))
     print("explorer on http://%s:%d/ (%s)" % (args.host, port, name), flush=True)
     server.serve_forever()
 

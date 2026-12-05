@@ -37,6 +37,8 @@ RUN mkdir /tmp/release \
 # Optional block explorer (NEMBER_EXPLORER=yes).
 COPY contrib/solo-pool/nember-solo-pool.py /usr/local/bin/nember-solo-pool.py
 COPY contrib/explorer/nember-explorer.py /usr/local/bin/nember-explorer.py
+# The explorer's fonts (Space Grotesk, SIL OFL), served from /static/.
+COPY contrib/explorer/static/ /usr/local/share/nember-explorer/static/
 COPY contrib/docker/entrypoint.sh /usr/local/bin/nember-entrypoint
 RUN chmod 0755 /usr/local/bin/nember-entrypoint /usr/local/bin/nember-solo-pool.py /usr/local/bin/nember-explorer.py
 

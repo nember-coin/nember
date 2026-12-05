@@ -7,7 +7,8 @@
 - The reward schedule in the explorer matches the node: scheduled_supply()
   equals gettxoutsetinfo total_amount at several heights (regtest, across a
   halving), and the testnet schedule gives the value seen on the real testnet.
-- Pages and JSON: front page, supply, status, recent blocks, block,
+- Pages and JSON: front page (block finders by payout address), supply,
+  status, recent blocks, block,
   transaction, address (with -addressindex), search redirects, 404 for
   unknown input (JSON errors on /api/).
 - A 7-block reorganisation is recorded, shown as a warning, and the index
@@ -140,6 +141,19 @@ class ExplorerTest(RavenTestFramework):
         status, _, body = self.get("/api/block/" + "ab" * 32)
         assert_equal(status, 404)
         assert "error" in json.loads(body)
+
+        self.log.info("Block finders are counted by payout address")
+        fixed = node.getnewaddress()
+        node.generatetoaddress(3, fixed)
+        sync_blocks(self.nodes)
+        self.wait_indexed(node)
+        height = node.getblockcount()
+        payees = set(self.api("block/%d" % h)["payee"] for h in range(1, height + 1))
+        home = self.get("/")[2]
+        assert "<span class=k>Block finders</span><span class=v>%d</span>" % len(payees) in home
+        assert "different payout addresses in the last %d blocks" % height in home
+        assert_equal(self.api("mined/" + fixed)["blocks"], 3)
+        assert "/address/" + fixed in home
 
         self.log.info("Transaction and address pages")
         dest = node.getnewaddress()

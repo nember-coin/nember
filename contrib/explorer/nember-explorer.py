@@ -9,7 +9,8 @@ check the chain is honest:
 
 - supply: the coins that exist (the node's UTXO set) next to the amount the
   reward schedule allows; the first may never be larger;
-- who finds blocks (by coinbase tag such as /nember-solo/, else by address);
+- who finds blocks, by payout address (the page) or by coinbase tag such as
+  /nember-solo/, else address (/api/finders);
 - chain reorganisations, with a warning for deep ones.
 
 Python standard library only. Talks to the node over RPC (cookie). Keeps a
@@ -212,6 +213,21 @@ class Index:
         total = len(rows)
         return {"blocks": total, "finders": [
             {"finder": k, "blocks": n, "percent": round(100.0 * n / total, 1)}
+            for k, n in sorted(counts.items(), key=lambda kv: -kv[1])]}
+
+    def payees(self, last=1000):
+        """Blocks per payout address. A solo pool tags every block alike but pays each miner
+        directly, so the address tells finders apart; a pool that pays itself counts once."""
+        rows = self.query("SELECT tag, payee FROM blocks WHERE height>0 ORDER BY height DESC LIMIT ?", (last,))
+        counts, tags = {}, {}
+        for tag, payee in rows:
+            key = payee or "?"
+            counts[key] = counts.get(key, 0) + 1
+            if tag:
+                tags.setdefault(key, tag)
+        total = len(rows)
+        return {"blocks": total, "finders": [
+            {"finder": k, "tag": tags.get(k, ""), "blocks": n, "percent": round(100.0 * n / total, 1)}
             for k, n in sorted(counts.items(), key=lambda kv: -kv[1])]}
 
     def reorgs(self):
@@ -490,7 +506,7 @@ class Explorer:
         conns = self.rpc("getconnectioncount")
         tile("Difficulty", "%.6g" % float(info["difficulty"]),
              "this node has %d connection%s" % (conns, "" if conns == 1 else "s"))
-        tile("Block finders", len(finders["finders"]), "different finders in the last %d blocks" % finders["blocks"])
+        tile("Block finders", len(finders["finders"]), "different payout addresses in the last %d blocks" % finders["blocks"])
         if s["ok"]:
             tile("Coins in existence", esc(s["utxo_total"]),
                  "<span class=dot></span>Supply check passed: the schedule allows %s. <a href=/supply>How</a>"
@@ -540,17 +556,18 @@ class Explorer:
     def finder_bars(self, f, limit=12):
         rows = []
         for x in f["finders"][:limit]:
-            name = (link("address", x["finder"]) if not x["finder"].startswith("/")
-                    else "<span class=pool>%s</span>" % esc(x["finder"]))
+            name = link("address", x["finder"]) if x["finder"] != "?" else "unknown address"
+            if x["tag"]:
+                name += " <span class=pool>%s</span>" % esc(x["tag"])
             rows.append("<div class=share><span class=n>%s</span><span class=c>%d blocks · %.1f %%</span>"
                         "<div class=track><div class=fill style='width:%.1f%%'></div></div></div>"
                         % (name, x["blocks"], x["percent"], x["percent"]))
         rest = f["finders"][limit:]
         if rest:
-            rows.append("<p>and %d more finders with %d blocks together (<a href=/api/finders>all</a>)</p>"
+            rows.append("<p>and %d more addresses with %d blocks together</p>"
                         % (len(rest), sum(x["blocks"] for x in rest)))
-        return ("<section class=sec><div class=sh><h2>Who finds blocks</h2><p>Last %d blocks, by coinbase tag "
-                "(a pool) or else by payout address.</p></div><div class='card shares'>%s</div></section>"
+        return ("<section class=sec><div class=sh><h2>Who finds blocks</h2><p>Last %d blocks, by payout address. "
+                "A pool that pays to its own address counts once.</p></div><div class='card shares'>%s</div></section>"
                 % (f["blocks"], "".join(rows) or "<p>No blocks yet.</p>"))
 
     def home(self):
@@ -568,7 +585,7 @@ class Explorer:
             parts.append("<div class=warn><b>Deep chain reorganisation seen</b>: %d blocks replaced above height %d, %s. "
                          "<a href=/reorgs>All reorganisations</a></div>" % (r["depth"], r["fork_height"], ago(r["seen"])))
         times = self.recent_times(100)
-        f = self.index.finders()
+        f = self.index.payees()
         parts.append(self.kpis(info, mining, times, f))
         if times:
             parts.append(self.ribbon(times[-50:]))

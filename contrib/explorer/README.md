@@ -20,8 +20,13 @@ Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/reo
 `/api/address/<address>`, `/api/mined/<address>` (blocks whose reward went to the address:
 count, first and last height). Errors are JSON too (`{"error": ...}`, 404 or 503).
 
-Python 3.8+, standard library only. No JavaScript, no external fonts or
-scripts, no cookies, no access log: the explorer stores no visitor data.
+Python 3.8+, standard library only. No JavaScript, no scripts or fonts from
+other hosts, no cookies, no access log: the explorer stores no visitor data.
+The page uses the website's colours and Space Grotesk font. The font files
+(SIL Open Font License, `static/SpaceGrotesk-OFL.txt`) are served from
+`/static/`; the explorer looks for them in `static/` next to the script, then in
+`/usr/local/share/nember-explorer/static/` (the Docker image), or in `--static DIR`.
+Without them the page falls back to system fonts.
 
 Node
 ----
@@ -53,6 +58,7 @@ python3 contrib/explorer/nember-explorer.py            # testnet, http://127.0.0
 | `--db` | `explorer.sqlite` | index: one row per block, and the reorg history |
 | `--warn-depth` | 6 | reorgs this deep are a warning |
 | `--mainnet`, `--regtest` | testnet | chain |
+| `--static` | next to the script | folder with the font files for `/static/` |
 | `--cors-origin` | none | one website that may read `/api/` from a browser, e.g. `https://example.org`; HTML pages never get this header |
 
 In Docker and on Unraid the node image can run it next to the node with

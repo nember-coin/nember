@@ -24,6 +24,7 @@ import collections
 import hashlib
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -31,7 +32,21 @@ import urllib.error
 import urllib.request
 
 KAWPOW_EPOCH_LENGTH = 7500
-COINBASE_TAG = b"/nember-solo/"
+COINBASE_TAG = b"/nember-solo/"  # default; --coinbase-tag sets another one
+TAG_RE = re.compile(rb"/[ -.0-~]{1,40}/")
+
+
+def coinbase_tag(text):
+    """--coinbase-tag value: 1 to 40 printable ASCII characters between two slashes, no slash
+    inside (for example /pool.example.org/), so a block explorer can find it in the coinbase."""
+    try:
+        raw = text.encode("ascii")
+    except UnicodeEncodeError:
+        raw = b""
+    if not TAG_RE.fullmatch(raw):
+        raise argparse.ArgumentTypeError("%r: use 1-40 printable ASCII characters between two slashes, "
+                                         "for example /pool.example.org/" % text)
+    return raw
 MAX_TARGET = (1 << 256) - 1
 
 # --------------------------------------------------------------------------
@@ -711,6 +726,7 @@ async def main_async(args):
 
 
 def main():
+    global COINBASE_TAG
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     chain = p.add_mutually_exclusive_group()
     chain.add_argument("--mainnet", action="store_true", help="mainnet ports and cookie (default: testnet)")
@@ -725,6 +741,9 @@ def main():
     p.add_argument("--rpcpassword", default="")
     p.add_argument("--poll", type=float, default=2.0, help="seconds between template checks (default 2)")
     p.add_argument("--stats-file", help="write pool statistics as JSON to this file every few seconds")
+    p.add_argument("--coinbase-tag", type=coinbase_tag, default=COINBASE_TAG,
+                   help="tag written into every block so anyone can count this pool's blocks "
+                        "(default %s)" % COINBASE_TAG.decode())
     g = p.add_argument_group("share difficulty (vardiff)")
     g.add_argument("--share-hashes", type=float, default=1e8,
                    help="starting average hashes per share for a new connection (default 1e8)")
@@ -750,6 +769,7 @@ def main():
     g.add_argument("--max-checks", type=int, default=4,
                    help="shares checked at the same time by the node (default 4)")
     args = p.parse_args()
+    COINBASE_TAG = args.coinbase_tag
     name = "main" if args.mainnet else "regtest" if args.regtest else "test"
     ports = {"main": (6361, 6364), "test": (16361, 16364), "regtest": (26361, 26364)}[name]
     if args.rpcport is None:

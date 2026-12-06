@@ -15,8 +15,11 @@ nemberd (RPC, localhost only) <-> nember-solo-pool (stratum 16364) <-> GPU miner
   through it, so there is nothing to pay out and nothing to lose.
 - The node checks every block. A mistake in the pool can only get a block
   rejected; it cannot pay the wrong person.
-- Pool fee: none. The coinbase carries the tag `/nember-solo/`, so anyone can
-  count on a block explorer how many blocks the pool finds.
+- Pool fee: none. The coinbase carries a tag, `/nember-solo/` unless
+  `--coinbase-tag` sets another one, so anyone can count on a block explorer
+  how many blocks the pool finds. If you run a public pool, give it its own
+  tag (for example `/pool.example.org/`) so its blocks can be told apart
+  from other pools running this software.
 
 This is solo mining: you get whole blocks, not a share of other people's
 blocks. On a small network an old card still finds blocks itself.
@@ -55,6 +58,7 @@ It reads the node's RPC cookie from the default data folder. Options:
 | `--port` | 16364 (mainnet 6364) | stratum port |
 | `--rpcport`, `--cookie`, `--rpcuser`, `--rpcpassword` | testnet defaults | how to reach the node |
 | `--stats-file` | none | write statistics as JSON (see below) |
+| `--coinbase-tag` | `/nember-solo/` | tag in every block: 1-40 printable ASCII characters between two slashes, no slash inside |
 | `--mainnet`, `--regtest` | testnet | which chain |
 
 Share difficulty (vardiff): every connection starts at `--share-hashes`

@@ -11,7 +11,10 @@ check the chain is honest:
   reward schedule allows; the first may never be larger;
 - who finds blocks, by payout address (the page) or by coinbase tag such as
   /nember-solo/, else address (/api/finders);
-- chain reorganisations, with a warning for deep ones.
+- chain reorganisations, with a warning for deep ones;
+- how spread out block production is (/network): blocks per coinbase tag and
+  per payout address over the last day and week, block times per day, and the
+  software versions of this node's peers (counts only, no IP addresses).
 
 Python standard library only. Talks to the node over RPC (cookie). Keeps a
 small SQLite index (one row per block) for the block list, pool share and
@@ -20,6 +23,7 @@ reorg history. Stores no visitor data: no IP addresses, no cookies.
 
 import argparse
 import base64
+import collections
 import html
 import json
 import os
@@ -151,6 +155,7 @@ class Index:
             CREATE INDEX IF NOT EXISTS blocks_payee ON blocks(payee);
         """)
         self.supply_cache = None
+        self.hashrate_cache = {}
 
     def query(self, sql, args=()):
         with self.lock:
@@ -230,6 +235,51 @@ class Index:
             {"finder": k, "tag": tags.get(k, ""), "blocks": n, "percent": round(100.0 * n / total, 1)}
             for k, n in sorted(counts.items(), key=lambda kv: -kv[1])]}
 
+    def concentration(self, last):
+        """How spread out the last `last` blocks are: by coinbase tag (who built the block, as the
+        pool states it) and by payout address."""
+        rows = self.query("SELECT tag, payee FROM blocks WHERE height>0 ORDER BY height DESC LIMIT ?", (last,))
+        total = len(rows)
+        pct = lambda n: round(100.0 * n / total, 1) if total else 0.0  # noqa: E731
+        tags = collections.Counter(t or "" for t, _ in rows)
+        payees = collections.Counter(p or "?" for _, p in rows)
+        ranked = payees.most_common()
+        majority, acc = 0, 0
+        for _, n in ranked:
+            acc += n
+            majority += 1
+            if 2 * acc > total:
+                break
+        builders = [{"tag": t, "blocks": n, "percent": pct(n), "shared": t in SHARED_TAGS}
+                    for t, n in sorted(tags.items(), key=lambda kv: (-kv[1], kv[0]))]
+        warnings = ["Coinbase tag %s built more than half of the last %d blocks (%.1f %%)" % (b["tag"], total, b["percent"])
+                    for b in builders if b["tag"] and not b["shared"] and 2 * b["blocks"] > total]
+        if ranked and 2 * ranked[0][1] > total:
+            warnings.append("One payout address got more than half of the last %d blocks (%.1f %%)"
+                            % (total, pct(ranked[0][1])))
+        return {"blocks": total, "builders": builders,
+                "addresses": {"count": len(payees), "top1_percent": pct(sum(n for _, n in ranked[:1])),
+                              "top3_percent": pct(sum(n for _, n in ranked[:3])),
+                              "majority": majority,
+                              "top": [{"address": a, "blocks": n, "percent": pct(n)} for a, n in ranked[:5]]},
+                "warnings": warnings}
+
+    def daily(self, days=30):
+        """Blocks per UTC day for the last `days` days, with the average time between them and the
+        node's hashrate estimate over that day's blocks."""
+        start = (int(time.time()) // 86400 - days + 1) * 86400
+        rows = self.query("SELECT time / 86400, COUNT(*), MIN(time), MAX(time), MAX(height) FROM blocks "
+                          "WHERE height>0 AND time>=? GROUP BY time / 86400 ORDER BY time / 86400", (start,))
+        out = []
+        for day, count, first, last, top in rows:
+            key = (day, count, top)
+            if key not in self.hashrate_cache:
+                self.hashrate_cache[key] = float(self.rpc("getnetworkhashps", count, top))
+            out.append({"date": time.strftime("%Y-%m-%d", time.gmtime(day * 86400)), "blocks": count,
+                        "average_block_time": round((last - first) / float(count - 1), 1) if count > 1 else None,
+                        "networkhashps": self.hashrate_cache[key]})
+        return out
+
     def reorgs(self):
         return [{"seen": r[0], "fork_height": r[1], "depth": r[2], "old_tip": r[3], "new_tip": r[4],
                  "deep": r[2] >= self.warn_depth}
@@ -238,6 +288,13 @@ class Index:
 
 # --------------------------------------------------------------------------
 # Web pages
+
+# Coinbase tags with a known meaning. A tag is what the block's builder says about
+# itself; /nember-solo/ is the default of contrib/solo-pool and is used by more
+# than one pool, so its share is not one operator's share.
+SHARED_TAGS = {"/nember-solo/": "default tag of the open-source solo pool, used by several pools"}
+KNOWN_TAGS = {"/pool.nember.org/": "pool.nember.org, run by the Nember project"}
+NETWORK_WINDOWS = ((1440, "about a day"), (10080, "about a week"))
 
 TARGET_SPACING = 60  # seconds: the chain's target block time (nPowTargetSpacing)
 
@@ -341,6 +398,7 @@ h2{font-size:1.25rem;margin:0}p{color:var(--snow-dim)}
 .share .c{font-family:var(--mono);font-size:.86rem;color:var(--snow-dim);white-space:nowrap}
 .track{grid-column:1/-1;height:8px;background:var(--slate);border-radius:999px;overflow:hidden}
 .fill{height:100%;min-width:4px;border-radius:999px;background:linear-gradient(90deg,var(--amber),var(--glow))}
+.gap{margin-top:12px}.share .note{grid-column:1/-1;font-size:.86rem;color:var(--snow-dim)}.nw{white-space:nowrap}
 .tw{overflow-x:auto;background:var(--slate-2);border:1px solid var(--slate);border-radius:var(--r)}
 table{border-collapse:collapse;width:100%}
 td,th{padding:10px 16px;border-bottom:1px solid var(--slate);text-align:left;vertical-align:top}
@@ -381,7 +439,7 @@ def link(kind, value, text=None):
 # no image; only Inkscape ids and whitespace were removed.
 LOGO = """<svg class="logo" role="img" aria-label="Nember" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 648 220"><svg x="0" y="0" width="220" height="220" viewBox="0 0 200 200"><defs><radialGradient id="nl-face" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#22262D"/><stop offset="1" stop-color="#14161A"/></radialGradient><radialGradient id="nl-halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FF6A2B" stop-opacity=".38"/><stop offset=".55" stop-color="#FF6A2B" stop-opacity=".08"/><stop offset="1" stop-color="#FF6A2B" stop-opacity="0"/></radialGradient><linearGradient x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#FF6A2B"/></linearGradient><linearGradient x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#FF5A1F"/></linearGradient></defs><circle cx="100" cy="100" r="98" fill="url(#nl-face)"/><line x1="151.42" y1="38.72" x2="161.06" y2="27.23" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="155.57" y1="42.45" x2="165.99" y2="31.66" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="159.45" y1="46.47" x2="170.60" y2="36.43" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="163.04" y1="50.75" x2="174.86" y2="41.51" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="166.32" y1="55.26" x2="178.76" y2="46.88" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="169.28" y1="60.00" x2="182.27" y2="52.50" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="171.90" y1="64.93" x2="185.39" y2="58.35" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="174.17" y1="70.03" x2="188.08" y2="64.41" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="176.08" y1="75.28" x2="190.35" y2="70.64" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="177.62" y1="80.65" x2="192.18" y2="77.02" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="178.78" y1="86.11" x2="193.56" y2="83.50" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.56" y1="91.64" x2="194.48" y2="90.07" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.95" y1="97.21" x2="194.94" y2="96.68" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.95" y1="102.79" x2="194.94" y2="103.32" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.56" y1="108.36" x2="194.48" y2="109.93" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="178.78" y1="113.89" x2="193.56" y2="116.50" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="177.62" y1="119.35" x2="192.18" y2="122.98" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="176.08" y1="124.72" x2="190.35" y2="129.36" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="174.17" y1="129.97" x2="188.08" y2="135.59" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="171.90" y1="135.07" x2="185.39" y2="141.65" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="169.28" y1="140.00" x2="182.27" y2="147.50" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="166.32" y1="144.74" x2="178.76" y2="153.12" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="163.04" y1="149.25" x2="174.86" y2="158.49" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="159.45" y1="153.53" x2="170.60" y2="163.57" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="40.55" y1="153.53" x2="29.40" y2="163.57" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="36.96" y1="149.25" x2="25.14" y2="158.49" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="33.68" y1="144.74" x2="21.24" y2="153.12" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="30.72" y1="140.00" x2="17.73" y2="147.50" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="28.10" y1="135.07" x2="14.61" y2="141.65" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="25.83" y1="129.97" x2="11.92" y2="135.59" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="23.92" y1="124.72" x2="9.65" y2="129.36" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="22.38" y1="119.35" x2="7.82" y2="122.98" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="21.22" y1="113.89" x2="6.44" y2="116.50" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.44" y1="108.36" x2="5.52" y2="109.93" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.05" y1="102.79" x2="5.06" y2="103.32" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.05" y1="97.21" x2="5.06" y2="96.68" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.44" y1="91.64" x2="5.52" y2="90.07" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="21.22" y1="86.11" x2="6.44" y2="83.50" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="22.38" y1="80.65" x2="7.82" y2="77.02" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="23.92" y1="75.28" x2="9.65" y2="70.64" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="25.83" y1="70.03" x2="11.92" y2="64.41" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="28.10" y1="64.93" x2="14.61" y2="58.35" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="30.72" y1="60.00" x2="17.73" y2="52.50" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="33.68" y1="55.26" x2="21.24" y2="46.88" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="36.96" y1="50.75" x2="25.14" y2="41.51" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="40.55" y1="46.47" x2="29.40" y2="36.43" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="44.43" y1="42.45" x2="34.01" y2="31.66" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="48.58" y1="38.72" x2="38.94" y2="27.23" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><circle cx="100" cy="100" r="75" fill="#14161A" stroke="#2A2E35" stroke-width="1.5"/><circle cx="100" cy="100" r="74" fill="url(#nl-halo)"/><path d="M19,100 A81,81 0 0,1 181,100" fill="none"/><path style="font-weight:700;font-size:20px;font-family:'Space Grotesk', Inter, 'Segoe UI', Arial, sans-serif;letter-spacing:2;text-anchor:middle;fill:#f5a524" d="m 58.699894,30.112621 -6.308156,-12.498287 4.481529,-2.261924 7.97891,9.638744 0.321384,-0.16221 -5.497107,-10.891364 2.32111,-1.171514 6.308156,12.498286 -4.481528,2.261925 -7.97891,-9.638745 -0.321385,0.16221 5.497108,10.891364 z m 13.971346,-6.479807 -4.024898,-13.40896 8.620046,-2.5874341 0.689982,2.2986788 -6.091498,1.8284533 0.960225,3.198995 5.555141,-1.667458 0.689982,2.298679 -5.55514,1.667458 0.994725,3.313928 6.206432,-1.862952 0.689983,2.298678 z M 85.280248,19.996381 84.027187,6.052571 88.90752,5.6139996 92.409761,17.548434 92.768316,17.516212 94.08665,5.148577 98.966983,4.7100056 100.22004,18.653816 97.670319,18.882947 96.590896,6.8713504 96.232341,6.903572 94.921396,19.129979 90.578896,19.520218 87.109106,7.7234319 86.75055,7.7556535 87.829973,19.76725 Z m 19.219262,-1.073337 0.2914,-2.301625 1.82543,0.231117 1.17569,-9.2858687 -1.82543,-0.2311176 0.29141,-2.3016257 7.14298,0.9043734 q 1.90479,0.2411662 2.93502,1.3392677 1.03274,1.0782598 0.82674,2.705271 l -0.0251,0.1984159 q -0.12058,0.952397 -0.55561,1.522268 -0.43251,0.550029 -0.97126,0.824533 -0.51639,0.257174 -0.97049,0.340798 l -0.0452,0.357149 q 0.42145,0.174316 0.89462,0.576939 0.47569,0.382782 0.75496,1.04309 0.29911,0.662821 0.17351,1.654901 l -0.0251,0.198416 q -0.22106,1.746061 -1.51481,2.570082 -1.29124,0.80418 -3.15635,0.568038 z m 5.47952,-7.612018 2.42067,0.306482 q 0.81351,0.102998 1.38215,-0.248359 0.58848,-0.348846 0.68142,-1.082985 l 0.0251,-0.198416 q 0.0955,-0.753981 -0.37018,-1.2161289 -0.46313,-0.4819895 -1.29647,-0.5874997 l -2.42068,-0.3064821 z m -0.73355,5.793748 2.46036,0.311506 q 0.85319,0.108022 1.42183,-0.243335 0.58847,-0.348846 0.68645,-1.122668 l 0.0251,-0.198416 q 0.098,-0.773823 -0.36515,-1.255812 -0.46313,-0.48199 -1.33616,-0.592524 l -2.46036,-0.311507 z m 10.73946,4.285997 4.15078,-13.3705288 8.59534,2.6683568 -0.71157,2.29209 -6.07404,-1.885638 -0.99025,3.189826 5.53922,1.719608 -0.71157,2.29209 -5.53921,-1.719607 -1.02584,3.304431 6.18865,1.921216 -0.71157,2.292091 z m 12.39938,4.196489 6.36695,-12.46844 5.41486,2.765074 q 1.1756,0.600312 1.83919,1.455676 0.66359,0.855363 0.7625,1.849052 0.0989,0.993688 -0.41954,2.008976 l -0.10915,0.213744 q -0.57303,1.12216 -1.46212,1.543961 -0.88909,0.421801 -1.83654,0.34221 l -0.16372,0.320617 q 0.69429,0.39945 0.84967,1.062667 0.16447,0.645406 -0.21755,1.393512 l -2.0829,4.078961 -2.35119,-1.200624 1.91009,-3.740532 q 0.21829,-0.427489 0.12317,-0.812913 -0.0773,-0.376329 -0.59386,-0.640102 l -3.27742,-1.673598 -2.40125,4.702383 z m 5.84392,-5.639206 2.8143,1.437111 q 0.83717,0.427495 1.52767,0.21868 0.71742,-0.217531 1.09943,-0.965637 l 0.091,-0.178121 q 0.38202,-0.748106 0.14629,-1.429894 -0.22662,-0.6996 -1.0816,-1.136191 l -2.81431,-1.437111 z" aria-label="NEMBER"/><path d="M4.5,100 A95.5,95.5 0 0,0 195.5,100" fill="none"/><path style="font-weight:700;font-size:20px;font-family:'Space Grotesk', Inter, 'Segoe UI', Arial, sans-serif;letter-spacing:2;text-anchor:middle;fill:#f5a524" d="m 51.268083,182.30671 6.443763,-12.42891 4.456654,2.31055 -3.147252,12.11046 0.319601,0.16569 5.615279,-10.83091 2.308227,1.1967 -6.443763,12.42891 -4.456653,-2.31054 3.147251,-12.11046 -0.319601,-0.1657 -5.615279,10.83091 z m 13.866235,6.7014 4.525776,-13.2483 8.516762,2.90943 -0.775848,2.27113 -6.018511,-2.05599 -1.079721,3.16066 5.48858,1.87497 -0.775848,2.27113 -5.488579,-1.87496 -1.118514,3.27422 6.132069,2.09479 -0.775847,2.27114 z m 15.659306,4.54994 2.175431,-11.39419 -4.007611,-0.76515 0.450089,-2.35742 10.608381,2.02541 -0.450089,2.35741 -4.00761,-0.76515 -2.175432,11.39419 z m 11.511031,1.85171 -1.661608,-14.02229 2.619788,0.0333 1.205073,12.17633 0.359971,0.005 1.914673,-12.13661 4.559628,0.0581 1.60504,12.18142 0.35997,0.005 1.51471,-12.1417 2.61979,0.0334 -2.01809,13.97544 -4.55964,-0.0581 -1.641468,-12.46191 -0.359971,-0.005 -1.958235,12.41607 z m 24.126645,-1.04969 q -2.60086,0.45289 -4.38477,-0.69814 -1.78734,-1.17073 -2.25053,-3.8307 l -0.57642,-3.31019 q -0.46319,-2.65997 0.82664,-4.34625 1.28641,-1.70597 3.88727,-2.15887 2.60086,-0.4529 4.3882,0.71783 1.78391,1.15103 2.2471,3.811 l 0.57642,3.31019 q 0.46319,2.65997 -0.82321,4.36595 -1.28984,1.68628 -3.8907,2.13918 z m -0.40487,-2.32502 q 1.45806,-0.2539 2.11837,-1.24182 0.66031,-0.98792 0.41327,-2.40657 l -0.60386,-3.46782 q -0.24704,-1.41865 -1.20242,-2.12523 -0.95538,-0.70658 -2.41343,-0.45268 -1.43836,0.25047 -2.11837,1.24182 -0.66031,0.98793 -0.41327,2.40658 l 0.60386,3.46781 q 0.24704,1.41866 1.20242,2.12523 0.97508,0.70315 2.41343,0.45268 z m 10.21859,-0.0761 -4.54079,-13.24315 5.75131,-1.97201 q 1.24864,-0.42813 2.32486,-0.31085 1.07622,0.11727 1.85947,0.73672 0.78326,0.61944 1.15301,1.69781 l 0.0778,0.22703 q 0.40867,1.19188 0.0941,2.12432 -0.31458,0.93244 -1.03024,1.5584 l 0.11676,0.34054 q 0.76972,-0.22164 1.3546,0.12754 0.57838,0.33026 0.85083,1.12485 l 1.48549,4.3324 -2.49728,0.85627 -1.36224,-3.97295 q -0.15569,-0.45405 -0.49893,-0.6535 -0.32433,-0.20594 -0.87298,-0.0178 l -3.48105,1.19358 1.71252,4.99456 z m 0.006,-8.12108 2.98917,-1.02492 q 0.88919,-0.30488 1.2189,-0.94651 0.34215,-0.66703 0.0697,-1.46162 l -0.0649,-0.18919 q -0.27245,-0.79459 -0.92651,-1.0989 -0.66055,-0.32323 -1.56865,-0.0119 l -2.98917,1.02492 z m 13.72692,3.0321 -6.50204,-12.39853 2.33801,-1.2261 2.58224,4.92399 0.31882,-0.1672 1.43843,-7.0325 2.99336,-1.56978 -1.96739,8.82298 8.64654,3.48266 -3.08192,1.61622 -6.74719,-2.8753 -0.31882,0.1672 2.63797,5.03026 z" aria-label="NETWORK"/><g transform="translate(100 100) scale(1.2222) translate(-50 -50)"><rect x="20" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="71" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="31.0" y="14.00" width="3" height="18" rx="1" fill="#F5A524"/><rect x="35.3" y="20.75" width="3" height="18" rx="1" fill="#F79F25"/><rect x="39.6" y="27.50" width="3" height="18" rx="1" fill="#F99826"/><rect x="43.9" y="34.25" width="3" height="18" rx="1" fill="#FA9027"/><rect x="48.2" y="41.00" width="3" height="18" rx="1" fill="#FB8828"/><rect x="52.5" y="47.75" width="3" height="18" rx="1" fill="#FC7F29"/><rect x="56.8" y="54.50" width="3" height="18" rx="1" fill="#FD762A"/><rect x="61.1" y="61.25" width="3" height="18" rx="1" fill="#FE6D29"/><rect x="65.4" y="68.00" width="3" height="18" rx="1" fill="#FF5A1F"/></g></svg><path d="m 264.366,160.33199 q -10.212,0 -17.94,-4.278 -7.728,-4.416 -12.006,-12.282 -4.278,-7.866 -4.278,-18.216 v -1.656 q 0,-10.488 4.278,-18.354 4.278,-7.865996 11.868,-12.143996 7.59,-4.416 17.388,-4.416 9.522,0 16.836,4.14 7.314,4.14 11.454,11.729996 4.14,7.452 4.14,17.664 v 4.968 h -54.924 q 0.276,10.902 6.762,17.112 6.624,6.072 16.698,6.072 8.694,0 13.386,-3.864 4.692,-4.002 7.176,-9.66 l 9.384,4.554 q -2.07,4.278 -5.658,8.556 -3.588,4.278 -9.522,7.176 -5.934,2.898 -15.042,2.898 z m -23.046,-41.814 h 43.746 q -0.552,-9.384 -6.486,-14.628 -5.796,-5.243996 -14.904,-5.243996 -9.246,0 -15.18,5.243996 -5.934,5.244 -7.176,14.628 z m 75.83014,39.882 V 90.917994 h 10.626 v 8.418 h 1.932 q 1.932,-3.588 6.348,-6.624 4.416,-3.036 12.42,-3.036 7.866,0 12.696,3.45 4.83,3.45 7.176,8.417996 h 1.932 q 2.208,-4.967996 6.9,-8.417996 4.83,-3.45 13.524,-3.45 10.074,0 16.422,6.21 6.486,6.071996 6.486,16.835996 v 45.678 h -10.902 v -44.712 q 0,-6.762 -4.002,-10.626 -3.864,-4.001996 -10.902,-4.001996 -7.452,0 -12.282,4.829996 -4.692,4.83 -4.692,13.938 v 40.572 h -10.902 v -44.712 q 0,-6.762 -4.002,-10.626 -3.864,-4.001996 -10.902,-4.001996 -7.452,0 -12.282,4.829996 -4.692,4.83 -4.692,13.938 v 40.572 z m 158.07808,1.932 q -10.626,0 -16.422,-4.002 -5.658,-4.002 -8.418,-9.108 h -1.932 v 11.178 h -10.626 V 61.799994 h 10.902 v 39.743996 h 1.932 q 2.484,-4.691996 8.142,-8.555996 5.796,-4.002 16.422,-4.002 8.832,0 16.008,4.278 7.314,4.14 11.592,12.005996 4.278,7.728 4.278,18.492 v 1.794 q 0,10.902 -4.416,18.63 -4.278,7.728 -11.592,12.006 -7.176,4.14 -15.87,4.14 z m -2.898,-9.66 q 10.35,0 16.974,-6.624 6.624,-6.762 6.624,-18.768 v -1.242 q 0,-12.006 -6.624,-18.63 -6.624,-6.761996 -16.974,-6.761996 -10.488,0 -17.112,6.761996 -6.624,6.624 -6.624,18.63 v 1.242 q 0,12.006 6.624,18.768 6.762,6.624 17.112,6.624 z m 87.28389,9.66 q -10.212,0 -17.94,-4.278 -7.728,-4.416 -12.006,-12.282 -4.278,-7.866 -4.278,-18.216 v -1.656 q 0,-10.488 4.278,-18.354 4.278,-7.865996 11.868,-12.143996 7.59,-4.416 17.388,-4.416 9.522,0 16.836,4.14 7.314,4.14 11.454,11.729996 4.14,7.452 4.14,17.664 v 4.968 h -54.924 q 0.276,10.902 6.762,17.112 6.624,6.072 16.698,6.072 8.694,0 13.386,-3.864 4.692,-4.002 7.176,-9.66 l 9.384,4.554 q -2.07,4.278 -5.658,8.556 -3.588,4.278 -9.522,7.176 -5.934,2.898 -15.042,2.898 z m -23.046,-41.814 h 43.746 q -0.552,-9.384 -6.486,-14.628 -5.796,-5.243996 -14.904,-5.243996 -9.246,0 -15.18,5.243996 -5.934,5.244 -7.176,14.628 z m 75.8301,39.882 V 90.917994 h 10.626 v 8.28 h 1.932 q 3.312,-8.556 15.318,-8.556 h 8.004 v 9.935996 h -8.694 q -7.452,0 -11.868,4.14 -4.416,4.002 -4.416,12.558 v 41.124 z" style="font-size:138px;font-family:'Space Grotesk';letter-spacing:2;fill:#f2efea" aria-label="ember"/></svg>"""
 
-NAV = (("/", "Blocks"), ("/supply", "Supply"), ("/reorgs", "Reorgs"))
+NAV = (("/", "Blocks"), ("/network", "Network"), ("/supply", "Supply"), ("/reorgs", "Reorgs"))
 
 
 def page(title, body, chain, active=None):
@@ -401,7 +459,8 @@ def page(title, body, chain, active=None):
             "<p>Old cards. Warm homes. Nothing wasted.</p>"
             "<p>Experimental software; coins may have no value. This page stores no visitor data: no cookies, "
             "no access log, no scripts. Check every number yourself: <a href=/api/supply>/api/supply</a>, "
-            "<a href=/api/finders>/api/finders</a>, <a href=/api/reorgs>/api/reorgs</a>.</p>"
+            "<a href=/api/finders>/api/finders</a>, <a href=/api/network>/api/network</a>, "
+            "<a href=/api/reorgs>/api/reorgs</a>.</p>"
             "<p><a href=https://nember.org/ rel=noopener>nember.org</a> · Font: Space Grotesk "
             "(<a href=/static/SpaceGrotesk-OFL.txt>SIL OFL</a>)</p></div>%s</div></footer></body></html>") % (
         esc(title), net, CSS, LOGO, badge, nav, body, LOGO.replace('aria-label="Nember"', 'aria-hidden="true"', 1))
@@ -466,6 +525,7 @@ SPEED_LEGEND = ("<div class=legend><span><i class=q0></i>under 30 s</span><span>
 class Explorer:
     def __init__(self, rpc, index, chain):
         self.rpc, self.index, self.chain = rpc, index, chain
+        self.peer_cache = None
 
     def supply_box(self):
         s = self.index.supply()
@@ -567,7 +627,8 @@ class Explorer:
             rows.append("<p>and %d more addresses with %d blocks together</p>"
                         % (len(rest), sum(x["blocks"] for x in rest)))
         return ("<section class=sec><div class=sh><h2>Who finds blocks</h2><p>Last %d blocks, by payout address. "
-                "A pool that pays to its own address counts once.</p></div><div class='card shares'>%s</div></section>"
+                "A pool that pays to its own address counts once. <a href=/network>More on the network page</a>"
+                "</p></div><div class='card shares'>%s</div></section>"
                 % (f["blocks"], "".join(rows) or "<p>No blocks yet.</p>"))
 
     def home(self):
@@ -600,6 +661,102 @@ class Explorer:
         parts.append(self.finder_bars(f))
         parts.append("<p class=sec><a href=/reorgs>Chain reorganisations seen by this explorer</a></p>")
         return page("Blocks", "".join(parts), self.chain, "/")
+
+    def peers(self):
+        """Software versions this node's peers report: counts only. Peer addresses are never kept."""
+        now = time.time()
+        if self.peer_cache and now - self.peer_cache[0] < 60:
+            return self.peer_cache[1]
+        versions, inbound, info = collections.Counter(), 0, self.rpc("getpeerinfo")
+        for p in info:
+            versions[str(p.get("subver", ""))[:60] or "(none)"] += 1
+            inbound += 1 if p.get("inbound") else 0
+        r = {"total": len(info), "inbound": inbound, "outbound": len(info) - inbound,
+             "versions": [{"version": v, "connections": n}
+                          for v, n in sorted(versions.items(), key=lambda kv: (-kv[1], kv[0]))]}
+        self.peer_cache = (now, r)
+        return r
+
+    def network_data(self):
+        windows = []
+        for last, about in NETWORK_WINDOWS:
+            c = self.index.concentration(last)
+            c["window"], c["about"] = last, about
+            windows.append(c)
+        warnings = []
+        for w in windows:
+            warnings += [x for x in w["warnings"] if x not in warnings]
+        return {"windows": windows, "days": self.index.daily(), "peers": self.peers(), "warnings": warnings,
+                "tags": dict(KNOWN_TAGS, **SHARED_TAGS)}
+
+    def tag_name(self, tag):
+        if not tag:
+            return "no tag", "solo miners and pools that write no tag"
+        if tag in KNOWN_TAGS:
+            return tag, KNOWN_TAGS[tag]
+        if tag in SHARED_TAGS:
+            return tag, SHARED_TAGS[tag]
+        return tag, "another pool or miner"
+
+    def network(self):
+        d = self.network_data()
+        parts = ["<p class=eyebrow>Decentralisation</p><h1>Who makes the blocks</h1>"
+                 "<p class=lead>How spread out block production is. On a healthy network no single pool or address "
+                 "finds more than half of the blocks. Everything here is read from the chain and from this node's "
+                 "peers; check it on your own node.</p>"]
+        for x in d["warnings"]:
+            parts.append("<div class=warn><b>More than half.</b> %s.</div>" % esc(x))
+        for w in d["windows"]:
+            if w["blocks"] < w["window"]:
+                head = "All %d blocks" % w["blocks"]
+            else:
+                head = "Last %d blocks (%s)" % (w["window"], w["about"])
+            bars = []
+            for b in w["builders"]:
+                name, note = self.tag_name(b["tag"])
+                bars.append("<div class=share><span class=n><span class=pool>%s</span></span>"
+                            "<span class=c>%d blocks · %.1f %%</span><span class=note>%s</span>"
+                            "<div class=track><div class=fill style='width:%.1f%%'></div></div></div>"
+                            % (esc(name), b["blocks"], b["percent"], esc(note), b["percent"]))
+            a = w["addresses"]
+            top = "<br>".join("<span class=nw>%s %.1f %%</span>" % (link("address", t["address"], t["address"][:10] + "…")
+                                            if t["address"] != "?" else "unknown", t["percent"]) for t in a["top"])
+            parts.append(
+                "<section class=sec><div class=sh><h2>%s</h2><p>Who built the blocks, by the tag in the coinbase."
+                "</p></div><div class='card shares'>%s</div><div class=gap>%s</div></section>"
+                % (head, "".join(bars) or "<p>No blocks yet.</p>", kv([
+                    ["Payout addresses that got a block", a["count"]],
+                    ["Fewest addresses that together got more than half", a["majority"]],
+                    ["Largest address", "%.1f %%" % a["top1_percent"]],
+                    ["Three largest addresses", "%.1f %%" % a["top3_percent"]],
+                    ["Largest five", top or "–"]], num=(1,))))
+        rows = []
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        for day in reversed(d["days"]):
+            rate, unit = hashrate(day["networkhashps"])
+            rows.append([day["date"] + (" (so far)" if day["date"] == today else ""), day["blocks"],
+                         "%.0f s" % day["average_block_time"] if day["average_block_time"] is not None else "–",
+                         "%s %s" % (rate, unit)])
+        parts.append("<section class=sec><div class=sh><h2>Blocks per day</h2><p>UTC days, newest first. The "
+                     "target is %d blocks a day, one every %d s. Hashrate: the node's estimate from that day's "
+                     "blocks.</p></div>%s</section>"
+                     % (86400 // TARGET_SPACING, TARGET_SPACING,
+                        table(["Day", "Blocks", "Average block time", "Hashrate"], rows, num=(1, 2, 3))))
+        pr = d["peers"]
+        parts.append("<section class=sec><div class=sh><h2>Node versions</h2><p>What the %d peers of this node "
+                     "report (%d connected to it, %d it connected to). Nodes that are not connected to this one are "
+                     "not counted. No addresses are shown or stored.</p></div>%s</section>"
+                     % (pr["total"], pr["inbound"], pr["outbound"],
+                        table(["Version", "Connections"], [[esc(v["version"]), v["connections"]]
+                                                           for v in pr["versions"]], num=(1,))))
+        parts.append("<section class=sec><h2>What these numbers can and cannot show</h2>"
+                     "<p>A coinbase tag is what the block's builder writes about itself. A pool could leave it out "
+                     "or copy another one, but that only hides its share; it cannot make another pool look "
+                     "bigger. Blocks built before a pool set its own tag carry the shared default tag.</p>"
+                     "<p>Solo pools pay each miner directly, so payout addresses count miners, not pools. A pool "
+                     "that pays to its own address shows up as one address.</p>"
+                     "<p>As JSON: <a href=/api/network>/api/network</a>.</p></section>")
+        return page("Network", "".join(parts), self.chain, "/network")
 
     def supply(self):
         s = self.index.supply()
@@ -736,6 +893,8 @@ class Explorer:
             return self.index.finders()
         if what == "reorgs":
             return self.index.reorgs()
+        if what == "network":
+            return self.network_data()
         if what == "block":
             b = self.get_block(arg)
             tag, payee, value = coinbase_info(b)
@@ -834,6 +993,8 @@ def make_handler(ex, cors_origin=None, static_files=None):
                     return self.send(200, ex.supply())
                 if parts == ["reorgs"]:
                     return self.send(200, ex.reorgs())
+                if parts == ["network"]:
+                    return self.send(200, ex.network())
                 if parts[0] == "search":
                     target = ex.search(parse_qs(u.query).get("q", [""])[0][:100])
                     if target:

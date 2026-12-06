@@ -11,6 +11,9 @@
   status, recent blocks, block,
   transaction, address (with -addressindex), search redirects, 404 for
   unknown input (JSON errors on /api/).
+- Network page (/network, /api/network): blocks per coinbase tag and payout
+  address, the "more than half" warning (not for the shared default pool
+  tag), blocks per day, peer versions as counts with no IP addresses.
 - A 7-block reorganisation is recorded, shown as a warning, and the index
   follows the new chain.
 """
@@ -77,6 +80,8 @@ class ExplorerTest(RavenTestFramework):
             total = int(node.gettxoutsetinfo()["total_amount"] * ex.COIN)
             assert_equal(total, ex.scheduled_supply(target, "regtest"))
         sync_blocks(self.nodes)
+
+        self.check_concentration(ex)
 
         self.log.info("Start the explorer")
         url = urlparse(node.url)
@@ -155,6 +160,25 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(self.api("mined/" + fixed)["blocks"], 3)
         assert "/address/" + fixed in home
 
+        self.log.info("Network page: tags, payout addresses, days and peer versions")
+        n = self.api("network")
+        w = n["windows"][0]
+        assert_equal((w["window"], w["blocks"]), (1440, height))
+        assert_equal(sum(b["blocks"] for b in w["builders"]), height)
+        assert_equal(w["addresses"]["count"], len(payees))
+        assert_equal(sum(d["blocks"] for d in n["days"]), height)
+        peers = node.getpeerinfo()
+        assert_equal(n["peers"]["total"], len(peers))
+        assert_equal(n["peers"]["inbound"], sum(1 for p in peers if p["inbound"]))
+        assert_equal(sorted((v["version"], v["connections"]) for v in n["peers"]["versions"]),
+                     sorted((p["subver"], sum(1 for q in peers if q["subver"] == p["subver"]))
+                            for p in {q["subver"]: q for q in peers}.values()))
+        assert "127.0.0.1" not in json.dumps(n)                   # no peer addresses
+        status, _, body = self.get("/network")
+        assert_equal(status, 200)
+        assert "Who makes the blocks" in body and "127.0.0.1" not in body
+        assert "href=/network" in self.get("/")[2]
+
         self.log.info("Transaction and address pages")
         dest = node.getnewaddress()
         txid = node.sendtoaddress(dest, 3)
@@ -179,6 +203,42 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(self.get("/tx/" + "00" * 32)[0], 404)
         assert_equal(self.get("/address/notanaddress")[0], 404)
         assert_equal(self.get("/block/<script>")[0], 404)
+
+    def check_concentration(self, ex):
+        self.log.info("Concentration: shares, majority count and the more-than-half warning")
+
+        def rpc(method, *args):
+            raise AssertionError("no RPC expected: %s" % method)
+
+        def index(rows):
+            idx = ex.Index(":memory:", rpc, "regtest", 6)
+            idx.db.executemany("INSERT INTO blocks VALUES (?,?,?,?,?,?,?,?)",
+                               [(h, "%064x" % h, 1700000000 + 60 * h, 1, 100, 0, payee, tag)
+                                for h, (tag, payee) in enumerate(rows, 1)])
+            return idx
+
+        # 55 blocks with a pool's own tag, 35 with the shared default tag, 10 untagged;
+        # one address got 40 blocks, every other block went to a different address.
+        rows = [("/pool.example.org/" if h < 55 else "/nember-solo/" if h < 90 else "",
+                 "addr-big" if h < 40 else "addr-%d" % h) for h in range(100)]
+        c = index(rows).concentration(1440)
+        assert_equal(c["blocks"], 100)
+        assert_equal([(b["tag"], b["blocks"], b["shared"]) for b in c["builders"]],
+                     [("/pool.example.org/", 55, False), ("/nember-solo/", 35, True), ("", 10, False)])
+        a = c["addresses"]
+        assert_equal((a["count"], a["majority"], a["top1_percent"], a["top3_percent"]), (61, 12, 40.0, 42.0))
+        assert_equal(len(c["warnings"]), 1)
+        assert "/pool.example.org/" in c["warnings"][0]
+        assert_equal(index(rows).concentration(30)["blocks"], 30)
+
+        # The shared default tag on every block is not one operator: no warning for it.
+        # One address with more than half of the blocks is.
+        rows = [("/nember-solo/", "addr-big" if h < 51 else "addr-%d" % h) for h in range(100)]
+        c = index(rows).concentration(1440)
+        assert_equal(c["addresses"]["majority"], 1)
+        assert_equal(len(c["warnings"]), 1)
+        assert "payout address" in c["warnings"][0]
+        assert_equal(index([]).concentration(1440)["addresses"]["majority"], 0)
 
     def check_reorg(self, node):
         self.log.info("A 7-block reorganisation is recorded and shown")

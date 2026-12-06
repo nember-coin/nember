@@ -23,11 +23,20 @@ addresses and search, plus three checks anyone can repeat:
   tag with `--coinbase-tag`. Also blocks per UTC day for 30 days (average
   block time, the node's hashrate estimate) and the software versions this
   node's peers report, as counts: peer addresses are never shown or kept.
+- **What the pool sees** (with `--pool-stats`): the address page shows what a
+  solo pool (`contrib/solo-pool`) sees from that address since the pool last
+  started: hashrate estimate from shares over the last 10 minutes, the last
+  share, worker names, accepted and rejected shares, blocks found. It reads
+  the pool's `--stats-file`, which holds no IP addresses. A new miner can check
+  there that the pool counts their shares. Statistics older than 5 minutes are
+  shown with a warning; without the file the section is left out.
 
 Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/network`, `/api/reorgs`,
 `/api/recent/<n>` (latest n blocks, at most 50), `/api/block/<height or hash>`,
 `/api/address/<address>`, `/api/mined/<address>` (blocks whose reward went to the address:
-count, first and last height). Errors are JSON too (`{"error": ...}`, 404 or 503).
+count, first and last height), and with `--pool-stats` `/api/pool` (pool summary: active
+addresses, hashrate, latest blocks) and `/api/pool/<address>` (`"active": false` for an
+address the pool has not seen). Errors are JSON too (`{"error": ...}`, 404 or 503).
 
 Python 3.8+, standard library only. No JavaScript, no scripts or fonts from
 other hosts, no cookies, no access log: the explorer stores no visitor data.
@@ -68,10 +77,13 @@ python3 contrib/explorer/nember-explorer.py            # testnet, http://127.0.0
 | `--warn-depth` | 6 | reorgs this deep are a warning |
 | `--mainnet`, `--regtest` | testnet | chain |
 | `--static` | next to the script | folder with the font files for `/static/` |
+| `--pool-stats` | none | statistics file of a solo pool on the same machine (its `--stats-file`) |
+| `--pool-name` | the solo pool | the pool's name on the address page, e.g. `pool.example.org` |
 | `--cors-origin` | none | one website that may read `/api/` from a browser, e.g. `https://example.org`; HTML pages never get this header |
 
 In Docker and on Unraid the node image can run it next to the node with
-`NEMBER_EXPLORER=yes` (see `contrib/docker/README.md`).
+`NEMBER_EXPLORER=yes` (see `contrib/docker/README.md`); with `NEMBER_SOLO_POOL=yes`
+as well, it gets `--pool-stats` for the pool's file automatically.
 
 Python's built-in web server is not made for the open internet. On a public
 server, put a web server with HTTPS and request limits (Caddy, nginx) in

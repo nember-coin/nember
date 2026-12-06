@@ -16,6 +16,11 @@ check the chain is honest:
   per payout address over the last day and week, block times per day, and the
   software versions of this node's peers (counts only, no IP addresses).
 
+With --pool-stats, the address page also shows what a solo pool on the same
+machine sees from that address (hashrate, workers, last share), read from the
+pool's statistics file; /api/pool and /api/pool/<address> give the same as
+JSON. The pool's file holds no IP addresses.
+
 Python standard library only. Talks to the node over RPC (cookie). Keeps a
 small SQLite index (one row per block) for the block list, pool share and
 reorg history. Stores no visitor data: no IP addresses, no cookies.
@@ -23,6 +28,7 @@ reorg history. Stores no visitor data: no IP addresses, no cookies.
 
 import argparse
 import base64
+import calendar
 import collections
 import html
 import json
@@ -398,7 +404,7 @@ h2{font-size:1.25rem;margin:0}p{color:var(--snow-dim)}
 .share .c{font-family:var(--mono);font-size:.86rem;color:var(--snow-dim);white-space:nowrap}
 .track{grid-column:1/-1;height:8px;background:var(--slate);border-radius:999px;overflow:hidden}
 .fill{height:100%;min-width:4px;border-radius:999px;background:linear-gradient(90deg,var(--amber),var(--glow))}
-.gap{margin-top:12px}.share .note{grid-column:1/-1;font-size:.86rem;color:var(--snow-dim)}.nw{white-space:nowrap}
+.gap{margin-top:12px}.tip{font-size:.86rem;color:var(--snow-dim);margin:10px 0 0}.nomargin{margin:0}.share .note{grid-column:1/-1;font-size:.86rem;color:var(--snow-dim)}.nw{white-space:nowrap}
 .tw{overflow-x:auto;background:var(--slate-2);border:1px solid var(--slate);border-radius:var(--r)}
 table{border-collapse:collapse;width:100%}
 td,th{padding:10px 16px;border-bottom:1px solid var(--slate);text-align:left;vertical-align:top}
@@ -522,9 +528,85 @@ SPEED_LEGEND = ("<div class=legend><span><i class=q0></i>under 30 s</span><span>
                 "<span><i class=q2></i>90–180 s</span><span><i class=q3></i>over 180 s</span>%s</div>")
 
 
+def parse_iso(text):
+    """Seconds since 1970 from the pool's "2026-12-06T10:00:00Z", or None."""
+    try:
+        return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+ADDRESS_RE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{26,35}")
+
+
+class PoolStats:
+    """The statistics file of contrib/solo-pool (its --stats-file), read again
+    only when the file changes. A missing or broken file means "no pool data":
+    the pages then leave the pool part out."""
+
+    STALE = 300         # seconds: older statistics are shown with a warning
+    ACTIVE = 600        # seconds: an address with a share this recent is active
+
+    def __init__(self, path, name):
+        self.path, self.name = path, name
+        self.key, self.data, self.miners = None, None, {}
+        self.lock = threading.Lock()
+
+    def get(self):
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return None
+        key = (st.st_mtime_ns, st.st_size)
+        with self.lock:
+            if key != self.key:
+                try:
+                    with open(self.path, encoding="utf-8") as f:
+                        data = json.load(f)
+                    if not isinstance(data, dict) or not isinstance(data.get("miners"), list):
+                        raise ValueError("not a pool statistics file")
+                except (OSError, ValueError):
+                    return None
+                self.key, self.data = key, data
+                self.miners = {m["address"]: m for m in data["miners"] if isinstance(m, dict) and "address" in m}
+            return self.data
+
+    def summary(self):
+        d = self.get()
+        if d is None:
+            return None
+        now = time.time()
+        updated = parse_iso(d.get("updated"))
+        age = int(now - updated) if updated else None
+        return {"name": self.name, "updated": d.get("updated"), "started": d.get("started"),
+                "age_seconds": age, "stale": age is None or age > self.STALE,
+                "chain": d.get("chain"), "height": d.get("height"), "connections": d.get("connections"),
+                "active_addresses": sum(1 for m in self.miners.values()
+                                        if (parse_iso(m.get("last_share")) or 0) >= now - self.ACTIVE),
+                "pool_hashrate": d.get("pool_hashrate"), "fee_percent": d.get("fee_percent"),
+                "coinbase_tag": d.get("coinbase_tag"), "blocks": (d.get("blocks") or [])[:10]}
+
+    def miner(self, addr):
+        """What the pool saw from one payout address since it started."""
+        s = self.summary()
+        if s is None:
+            return None
+        m = self.miners.get(addr)
+        out = {"address": addr, "updated": s["updated"], "started": s["started"], "stale": s["stale"]}
+        if m is None:
+            out["active"] = False
+            return out
+        last = parse_iso(m.get("last_share"))
+        out.update({"active": bool(last and last >= time.time() - self.ACTIVE),
+                    "workers": list(m.get("workers") or [])[:100], "hashrate": m.get("hashrate", 0),
+                    "shares": m.get("shares", 0), "invalid_shares": m.get("invalid_shares", 0),
+                    "blocks": m.get("blocks", 0), "last_share": m.get("last_share")})
+        return out
+
+
 class Explorer:
-    def __init__(self, rpc, index, chain):
-        self.rpc, self.index, self.chain = rpc, index, chain
+    def __init__(self, rpc, index, chain, pool=None):
+        self.rpc, self.index, self.chain, self.pool = rpc, index, chain, pool
         self.peer_cache = None
 
     def supply_box(self):
@@ -862,15 +944,54 @@ class Explorer:
         except RuntimeError:
             body = ("<p class=eyebrow>Address</p><h1>Address</h1><p class=idline>%s</p><div class=warn>This node has "
                     "no address index (<span class=mono>addressindex=1</span>), so balances cannot be shown.</div>"
-                    % esc(addr))
+                    % esc(addr)) + self.pool_box(addr)
             return page("Address", body, self.chain)
         mined = self.index.query("SELECT COUNT(*) FROM blocks WHERE payee=?", (addr,))[0][0]
         rows = [["Balance", fmt(bal["balance"]) + " NEMB"], ["Received in total", fmt(bal["received"]) + " NEMB"],
                 ["Transactions", len(txids)], ["Blocks found", mined]]
         body = ("<p class=eyebrow>Address</p><h1>Address</h1><p class=idline>%s</p>" % esc(addr) + kv(rows, num=(1,)) +
+                self.pool_box(addr) +
                 "<section class=sec><div class=sh><h2>Latest transactions</h2></div>" +
                 table(["Transaction"], [[link("tx", t)] for t in txids[::-1][:50]]) + "</section>")
         return page("Address", body, self.chain)
+
+    def pool_box(self, addr):
+        """The address page's pool section: what the pool sees from this address."""
+        m = self.pool.miner(addr) if self.pool else None
+        if m is None:
+            return ""
+        name = esc(self.pool.name)
+        since = parse_iso(m["started"])
+        since_text = " since the pool last started (%s)" % utc(since) if since else ""
+        updated = parse_iso(m["updated"])
+        parts = ["<section class=sec><div class=sh><h2>On %s</h2><p>What the pool sees from this address.</p></div>"
+                 % name]
+        if m["stale"]:
+            parts.append("<div class=warn>The pool's statistics are %s old: the pool may be restarting, or it has "
+                         "stopped. The numbers below may be out of date.</div>"
+                         % (ago(updated)[:-4] if updated else "of unknown age"))
+        if "workers" not in m:
+            parts.append("<div class=card><p class=nomargin>No shares from this address%s.</p><p class=tip>Mining on "
+                         "%s? Check that your miner shows <b>accepted</b> shares, and that the user name is this "
+                         "address, or this address, a dot and a rig name: <span class=mono>%s.rig1</span>.</p></div>"
+                         % (since_text, name, esc(addr)))
+        else:
+            value, unit = hashrate(m["hashrate"])
+            last = parse_iso(m["last_share"])
+            workers = m["workers"]
+            shown = ", ".join(esc(w) for w in workers[:20]) + (" and %d more" % (len(workers) - 20) if len(workers) > 20 else "")
+            rows = [["Hashrate", "%s %s" % (value, unit) + ("" if m["active"] else " (no shares in the last 10 min)")],
+                    ["Last share", "%s, %s" % (ago(last), utc(last)) if last else "none yet"],
+                    ["Workers", "<span class=mono>%s</span>" % shown],
+                    ["Shares", "%d accepted, %d rejected" % (m["shares"], m["invalid_shares"])],
+                    ["Blocks found through the pool", m["blocks"]]]
+            parts.append(kv(rows))
+            parts.append("<p class=tip>Hashrate is the pool's estimate from accepted shares over the last 10 minutes. "
+                         "Counted%s; updated %s. The pool keeps no IP addresses. As JSON: "
+                         "<a href=/api/pool/%s>/api/pool/%s</a>.</p>"
+                         % (since_text, ago(updated) if updated else "at an unknown time", esc(addr), esc(addr)))
+        parts.append("</section>")
+        return "".join(parts)
 
     def search(self, q):
         q = q.strip()
@@ -902,6 +1023,12 @@ class Explorer:
                     "coinbase_tag": tag, "payee": payee, "paid_to_miner": fmt(value)}
         if what == "mined":
             return self.mined(arg)
+        if what == "pool":
+            if not self.pool:
+                return None
+            if not arg:
+                return self.pool.summary()
+            return self.pool.miner(arg) if ADDRESS_RE.fullmatch(arg) else None
         if what == "address":
             return {"address": arg, "balance": fmt(self.rpc("getaddressbalance", {"addresses": [arg]})["balance"])}
         if what == "status":
@@ -915,7 +1042,7 @@ class Explorer:
 
     def mined(self, addr):
         """Blocks whose coinbase paid this address: count, first and last."""
-        if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{26,35}", addr):
+        if not ADDRESS_RE.fullmatch(addr):
             return None
         count, first, last = self.index.query(
             "SELECT COUNT(*), MIN(height), MAX(height) FROM blocks WHERE payee=? AND height>0", (addr,))[0]
@@ -1030,6 +1157,11 @@ def main():
     p.add_argument("--static", metavar="DIR", help="folder with the /static/ font files (default: next to this script)")
     p.add_argument("--cors-origin", metavar="URL",
                    help="a website allowed to read /api/ from a browser, e.g. https://example.org (default: none)")
+    p.add_argument("--pool-stats", metavar="FILE",
+                   help="statistics file of a solo pool (its --stats-file): the address page then shows what "
+                        "the pool sees from that address (default: none)")
+    p.add_argument("--pool-name", default="the solo pool",
+                   help="the pool's name on the address page, e.g. pool.example.org (default: the solo pool)")
     args = p.parse_args()
     if args.cors_origin and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]+)?", args.cors_origin):
         p.error("--cors-origin must be a scheme and host, like https://example.org, without a path")
@@ -1040,6 +1172,7 @@ def main():
         args.cookie = os.path.join(base, c["dir"], ".cookie")
     rpc = NodeRPC("http://%s:%d/" % (args.rpchost, args.rpcport or c["rpcport"]), args.cookie, args.rpcuser, args.rpcpassword)
     index = Index(args.db, rpc, name, args.warn_depth)
+    pool = PoolStats(args.pool_stats, args.pool_name[:60]) if args.pool_stats else None
 
     def sync_loop():
         while True:
@@ -1051,7 +1184,7 @@ def main():
     threading.Thread(target=sync_loop, daemon=True).start()
 
     port = args.port or c["port"]
-    server = ThreadingHTTPServer((args.host, port), make_handler(Explorer(rpc, index, name), args.cors_origin, load_static(args.static)))
+    server = ThreadingHTTPServer((args.host, port), make_handler(Explorer(rpc, index, name, pool), args.cors_origin, load_static(args.static)))
     print("explorer on http://%s:%d/ (%s)" % (args.host, port, name), flush=True)
     server.serve_forever()
 

@@ -14,8 +14,17 @@ addresses and search, plus three checks anyone can repeat:
   example `/nember-solo/`) or else by payout address.
 - **Chain reorganisations** seen by the explorer; 6 or more blocks
   (`--warn-depth`) is shown as a warning on the front page.
+- **Who makes the blocks** (`/network`): over the last 1440 and 10080 blocks,
+  blocks per coinbase tag (who built the block, as the pool states it) and
+  per payout address (how many addresses, the largest, the fewest that
+  together got more than half), with a warning when one tag or address has
+  more than half. `/nember-solo/` is the solo pool's default tag and is used
+  by several pools, so it gets no such warning; a public pool can set its own
+  tag with `--coinbase-tag`. Also blocks per UTC day for 30 days (average
+  block time, the node's hashrate estimate) and the software versions this
+  node's peers report, as counts: peer addresses are never shown or kept.
 
-Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/reorgs`,
+Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/network`, `/api/reorgs`,
 `/api/recent/<n>` (latest n blocks, at most 50), `/api/block/<height or hash>`,
 `/api/address/<address>`, `/api/mined/<address>` (blocks whose reward went to the address:
 count, first and last height). Errors are JSON too (`{"error": ...}`, 404 or 503).

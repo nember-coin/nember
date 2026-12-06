@@ -446,6 +446,7 @@ class Pool:
             })
         data = {
             "updated": iso(now),
+            "started": iso(self.started),
             "chain": self.chain,
             "height": self.template.height if self.template else None,
             "connections": len(self.miners),

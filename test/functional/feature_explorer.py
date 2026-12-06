@@ -14,6 +14,10 @@
 - Network page (/network, /api/network): blocks per coinbase tag and payout
   address, the "more than half" warning (not for the shared default pool
   tag), blocks per day, peer versions as counts with no IP addresses.
+- Pool view (--pool-stats): the address page and /api/pool show what the
+  pool's statistics file says about an address, worker names escaped, a
+  warning for old statistics, "not seen" for other addresses, nothing when
+  the file is missing or broken.
 - A 7-block reorganisation is recorded, shown as a warning, and the index
   follows the new chain.
 """
@@ -87,12 +91,15 @@ class ExplorerTest(RavenTestFramework):
         url = urlparse(node.url)
         self.web_port = find_free_port()[0]
         db = os.path.join(self.options.tmpdir, "explorer.sqlite")
+        self.pool_file = os.path.join(self.options.tmpdir, "pool-stats.json")
         self.explorer = subprocess.Popen(
             [sys.executable, explorer_script(self.options.srcdir), "--regtest", "--rpcport", str(url.port),
              "--rpcuser", url.username, "--rpcpassword", url.password, "--port", str(self.web_port),
-             "--db", db, "--poll", "0.5"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+             "--db", db, "--poll", "0.5", "--pool-stats", self.pool_file, "--pool-name", "pool.example.org"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
             self.check_pages(node)
+            self.check_pool(node)
             self.check_reorg(node)
         finally:
             self.explorer.terminate()
@@ -203,6 +210,74 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(self.get("/tx/" + "00" * 32)[0], 404)
         assert_equal(self.get("/address/notanaddress")[0], 404)
         assert_equal(self.get("/block/<script>")[0], 404)
+
+    def write_pool(self, data):
+        tmp = self.pool_file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, self.pool_file)
+        os.utime(self.pool_file, ns=(time.time_ns(), time.time_ns()))
+
+    def check_pool(self, node):
+        self.log.info("Pool view: what the pool's statistics file says about an address")
+        miner, other = node.getnewaddress(), node.getnewaddress()
+
+        def iso(t):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+        def stats(updated):
+            return {"updated": iso(updated), "started": iso(updated - 3600), "chain": "regtest", "height": 300,
+                    "connections": 2, "pool_hashrate": 10500000, "fee_percent": 0, "coinbase_tag": "/pool.example.org/",
+                    "miners": [{"address": miner, "workers": ["<b>x", "rig1"], "hashrate": 10500000, "shares": 42,
+                                "invalid_shares": 1, "blocks": 2, "last_share": iso(updated - 30)}],
+                    "blocks": [{"height": 299, "hash": "ab" * 32, "address": miner, "reward": 25.0,
+                                "time": iso(updated - 100)}]}
+
+        # No file yet: no pool section, and /api/pool is "not found".
+        status, _, body = self.get("/address/" + miner)
+        assert_equal(status, 200)
+        assert "On pool.example.org" not in body
+        assert_equal(self.get("/api/pool")[0], 404)
+
+        now = time.time()
+        self.write_pool(stats(now))
+        status, _, body = self.get("/address/" + miner)
+        assert_equal(status, 200)
+        assert "On pool.example.org" in body
+        assert "10.50 MH/s" in body
+        assert "&lt;b&gt;x, rig1" in body and "<b>x" not in body       # worker names are escaped
+        assert "42 accepted, 1 rejected" in body
+        assert "statistics are" not in body
+        p = self.api("pool")
+        assert_equal((p["name"], p["active_addresses"], p["pool_hashrate"], p["stale"]),
+                     ("pool.example.org", 1, 10500000, False))
+        assert_equal(p["blocks"][0]["height"], 299)
+        m = self.api("pool/" + miner)
+        assert_equal((m["active"], m["workers"], m["shares"], m["invalid_shares"], m["blocks"]),
+                     (True, ["<b>x", "rig1"], 42, 1, 2))
+        assert_equal(self.api("pool/" + other), {"address": other, "updated": p["updated"],
+                                                 "started": p["started"], "stale": False, "active": False})
+        assert_equal(self.get("/api/pool/not-an-address")[0], 404)
+        body = self.get("/address/" + other)[2]
+        assert "No shares from this address since the pool last started" in body
+        assert other + ".rig1" in body
+        assert "127.0.0.1" not in body and "127.0.0.1" not in json.dumps(p)
+
+        # Statistics 10 minutes old: shown with a warning.
+        self.write_pool(stats(now - 600))
+        body = self.get("/address/" + miner)[2]
+        assert "statistics are 10 min old" in body
+        assert_equal(self.api("pool")["stale"], True)
+        assert_equal(self.api("pool/" + miner)["active"], False)
+
+        # A broken file and a deleted file: the section is simply left out.
+        with open(self.pool_file, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        assert "On pool.example.org" not in self.get("/address/" + miner)[2]
+        assert_equal(self.get("/api/pool")[0], 404)
+        os.remove(self.pool_file)
+        assert_equal(self.get("/address/" + miner)[0], 200)
+        assert_equal(self.get("/api/pool/" + miner)[0], 404)
 
     def check_concentration(self, ex):
         self.log.info("Concentration: shares, majority count and the more-than-half warning")

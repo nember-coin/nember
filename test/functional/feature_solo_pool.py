@@ -296,6 +296,7 @@ class SoloPoolTest(RavenTestFramework):
         assert_equal(stats["chain"], "regtest")
         assert_equal(stats["fee_percent"], 0)
         assert_equal(stats["coinbase_tag"], TEST_TAG)
+        assert stats["started"] <= stats["updated"]
         assert_equal(sorted(by_addr[self.addr_a]["workers"]), ["rig1", "rig2"])
         assert by_addr[self.addr_a]["invalid_shares"] >= 1      # the duplicate
         assert by_addr[self.addr_b]["invalid_shares"] >= 1      # the wrong mix hash

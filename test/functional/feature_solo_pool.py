@@ -17,6 +17,8 @@ EmberPow block. This test therefore checks:
    so the header is given in regtest's X16R layout). The coinbase must pay
    the whole reward plus fees to that address, carry BIP34 height, the pool
    tag and a correct witness commitment, and the merkle root must match.
+3. --coinbase-tag: valid tags are accepted, malformed ones refused; the pool
+   run in this test uses its own tag and reports it in the stats file.
 
 Mining real EmberPow blocks through the pool is tested on a testnet copy with
 a GPU (see contrib/solo-pool/README.md).
@@ -35,6 +37,7 @@ from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, find_free_port
 
 POOL_TAG_HEX = b"/nember-solo/".hex()
+TEST_TAG = "/regtest.pool/"
 
 
 def pool_script(srcdir):
@@ -121,7 +124,7 @@ class SoloPoolTest(RavenTestFramework):
              # every hash is a share, so shares are found on the first nonces;
              # vardiff cannot go below this in the test
              "--share-hashes", "1", "--min-share-hashes", "1",
-             "--stats-file", self.stats_file,
+             "--stats-file", self.stats_file, "--coinbase-tag", TEST_TAG,
              # small limits so the test can reach them
              "--max-per-ip", "4", "--auth-timeout", "2", "--ban-bad-shares", "5", "--ban-seconds", "60"],
             stdout=self.pool_log, stderr=subprocess.STDOUT)
@@ -142,6 +145,7 @@ class SoloPoolTest(RavenTestFramework):
         self.pool_mod = load_pool_module(self.options.srcdir)
 
         self.test_vardiff_rule()
+        self.test_coinbase_tag_rule()
         self.test_block_contents(node)
 
         self.start_pool()
@@ -171,6 +175,20 @@ class SoloPoolTest(RavenTestFramework):
         # The pool's KAWPOW header adds height, 64-bit nonce and mix hash (120 bytes).
         x16r_block = block[:76] + b"\x00" * 4 + block[120:]
         return job, node.getblocktemplate({"mode": "proposal", "data": x16r_block.hex()})
+
+    def test_coinbase_tag_rule(self):
+        self.log.info("--coinbase-tag: 1-40 printable ASCII characters between two slashes")
+        pm = self.pool_mod
+        for good in ["/pool.nember.org/", "/a/", "/" + "x" * 40 + "/", "/with space-and_dash!/"]:
+            assert_equal(pm.coinbase_tag(good), good.encode())
+        for bad in ["", "//", "pool", "/pool", "pool/", "/a/b/", "/" + "x" * 41 + "/", "/p\u00f6\u00f6l/",
+                    "/tab\there/", "/new\nline/"]:
+            try:
+                pm.coinbase_tag(bad)
+            except Exception as e:
+                assert "between two slashes" in str(e), e
+            else:
+                raise AssertionError("tag %r was accepted" % bad)
 
     def test_block_contents(self, node):
         self.log.info("Block for miner A: node accepts the contents")
@@ -277,6 +295,7 @@ class SoloPoolTest(RavenTestFramework):
             time.sleep(0.5)
         assert_equal(stats["chain"], "regtest")
         assert_equal(stats["fee_percent"], 0)
+        assert_equal(stats["coinbase_tag"], TEST_TAG)
         assert_equal(sorted(by_addr[self.addr_a]["workers"]), ["rig1", "rig2"])
         assert by_addr[self.addr_a]["invalid_shares"] >= 1      # the duplicate
         assert by_addr[self.addr_b]["invalid_shares"] >= 1      # the wrong mix hash

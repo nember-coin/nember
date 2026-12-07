@@ -3962,27 +3962,20 @@ static bool FindUndoPos(CValidationState &state, int nFile, CDiskBlockPos &pos, 
 
 static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
-    // If we are checking a KAWPOW block below a know checkpoint height. We can validate the proof of work using the mix_hash
-    if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
-        CBlockIndex* pcheckpoint = Checkpoints::GetLastCheckpoint(GetParams().Checkpoints());
-        if (fCheckPOW && pcheckpoint && block.nHeight <= (uint32_t)pcheckpoint->nHeight) {
-           if (!CheckProofOfWork(block.GetHash(), block.nBits, consensusParams)) {
-               return state.DoS(50, false, REJECT_INVALID, "high-hash", false, "proof of work failed with mix_hash only check");
-           }
-
-           return true;
-        }
-    }
+    // Nember: no "mix_hash only" shortcut below the last checkpoint. With it, a header
+    // at the checkpoint height could pass with a cheap hash over a mix_hash the sender
+    // picked, and with -checkpoints=0 every header below it could. Our chain is small,
+    // so checking the full KAWPOW hash for those blocks costs little.
 
     uint256 mix_hash;
     // Check proof of work matches claimed amount
     if (fCheckPOW && !CheckProofOfWork(block.GetHashFull(mix_hash), block.nBits, consensusParams)) {
-        return state.DoS(50, false, REJECT_INVALID, "high-hash", false, "proof of work failed");
+        return state.DoS(100, false, REJECT_INVALID, "high-hash", false, "proof of work failed");
     }
 
     if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
         if (mix_hash != block.mix_hash) {
-            return state.DoS(50, false, REJECT_INVALID, "invalid-mix-hash", false, "mix_hash validity failed");
+            return state.DoS(100, false, REJECT_INVALID, "invalid-mix-hash", false, "mix_hash validity failed");
         }
     }
 
@@ -4179,6 +4172,12 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
         CBlockIndex* pcheckpoint = Checkpoints::GetLastCheckpoint(params.Checkpoints());
         if (pcheckpoint && nHeight < pcheckpoint->nHeight)
             return state.DoS(100, error("%s: forked chain older than last checkpoint (height %d)", __func__, nHeight), REJECT_CHECKPOINT, "bad-fork-prior-to-checkpoint");
+
+        // Nember: a block at a checkpoint height must be the checkpointed block.
+        const MapCheckpoints& checkpoints = params.Checkpoints().mapCheckpoints;
+        MapCheckpoints::const_iterator cp = checkpoints.find(nHeight);
+        if (cp != checkpoints.end() && cp->second != block.GetHash())
+            return state.DoS(100, error("%s: block at height %d does not match the checkpoint", __func__, nHeight), REJECT_CHECKPOINT, "checkpoint-mismatch");
     }
 
     // Check timestamp against prev
@@ -4311,8 +4310,10 @@ static bool AcceptBlockHeader(const CBlockHeader& block, CValidationState& state
             return true;
         }
 
-        if (!CheckBlockHeader(block, state, chainparams.GetConsensus()))
-            return error("%s: Consensus::CheckBlockHeader: %s, %s", __func__, hash.ToString(), FormatStateMessage(state));
+        // Nember: the KAWPOW hash is expensive and builds a DAG epoch context chosen by the
+        // header's own nHeight. Run the cheap checks first (known parent, declared height,
+        // difficulty bits, reorg depth) so a peer cannot make us hash headers that would
+        // be rejected anyway.
 
         // Get prev block index
         CBlockIndex* pindexPrev = nullptr;
@@ -4324,6 +4325,9 @@ static bool AcceptBlockHeader(const CBlockHeader& block, CValidationState& state
             return state.DoS(100, error("%s: prev block invalid", __func__), REJECT_INVALID, "bad-prevblk");
         if (!ContextualCheckBlockHeader(block, state, chainparams, pindexPrev, GetAdjustedTime()))
             return error("%s: Consensus::ContextualCheckBlockHeader: %s, %s", __func__, hash.ToString(), FormatStateMessage(state));
+
+        if (!CheckBlockHeader(block, state, chainparams.GetConsensus()))
+            return error("%s: Consensus::CheckBlockHeader: %s, %s", __func__, hash.ToString(), FormatStateMessage(state));
 
         if (!pindexPrev->IsValid(BLOCK_VALID_SCRIPTS)) {
             for (const CBlockIndex* failedit : g_failed_blocks) {
@@ -4473,9 +4477,29 @@ bool ProcessNewBlock(const CChainParams& chainparams, const std::shared_ptr<cons
         if (fNewBlock) *fNewBlock = false;
         CValidationState state;
 
+        // Nember: before the expensive KAWPOW check in CheckBlock(), make sure a block we
+        // have not seen yet builds on a known parent and passes the cheap header checks
+        // (declared height, difficulty bits, reorg depth). Same reason as in AcceptBlockHeader().
+        bool ret = true;
+        {
+            LOCK(cs_main);
+            const uint256 hash = pblock->GetHash();
+            if (hash != chainparams.GetConsensus().hashGenesisBlock && !mapBlockIndex.count(hash)) {
+                BlockMap::iterator mi = mapBlockIndex.find(pblock->hashPrevBlock);
+                if (mi == mapBlockIndex.end()) {
+                    ret = state.DoS(10, error("%s: prev block not found", __func__), 0, "prev-blk-not-found");
+                } else if (mi->second->nStatus & BLOCK_FAILED_MASK) {
+                    ret = state.DoS(100, error("%s: prev block invalid", __func__), REJECT_INVALID, "bad-prevblk");
+                } else {
+                    ret = ContextualCheckBlockHeader(*pblock, state, chainparams, mi->second, GetAdjustedTime());
+                }
+            }
+        }
+
         // Ensure that CheckBlock() passes before calling AcceptBlock, as
         // belt-and-suspenders.
-        bool ret = CheckBlock(*pblock, state, chainparams.GetConsensus(), true, true);
+        if (ret)
+            ret = CheckBlock(*pblock, state, chainparams.GetConsensus(), true, true);
 
         LOCK(cs_main);
 

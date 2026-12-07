@@ -16,6 +16,48 @@ Base
 Entries
 -------
 
+### 12. Cheaper rejection of bad headers, no peer clock adjustment (v4.8.5, 2026-12-07)
+
+- **What:** three changes, each in its own commit:
+
+  | Issue | Change |
+  | --- | --- |
+  | The KAWPOW hash ran before the parent, declared height and difficulty checks. A header or block with any declared `nHeight` made the node build the DAG epoch context for that height (about 1 s of CPU each) before rejecting it | `AcceptBlockHeader` and `ProcessNewBlock` now check the parent and run `ContextualCheckBlockHeader` first. A header that reaches the PoW check and fails it is scored 100 (was 50) |
+  | Peers could move the node's clock by up to 70 minutes, while DGW only accepts blocks up to 12 minutes ahead | `-maxtimeadjustment` defaults to 0, as in Bitcoin Core 27. The clock warning stays |
+  | Below the last checkpoint only the cheap header hash over a sender-chosen `mix_hash` was checked, so a sibling of the checkpoint block (and with `-checkpoints=0` any header below it) needed no real work (open upstream: Ravencoin PR #1329/#1330) | the shortcut is gone; a block at a checkpoint height must have the checkpointed hash |
+
+- **Why:** the first two let anyone reach the node over the public P2P port and
+  waste its CPU or skew its clock; the third closes a gap below the checkpoint
+  found in the same review of Ravencoin-specific code.
+- **Consensus impact:** for the existing chain, none: every block on it passes
+  the new checks (a node synced it from zero, see Testing). The rules are
+  stricter only for alternative blocks below the last checkpoint, which the
+  checkpoint already made unusable. The rest is the order of checks, ban scores
+  and the clock default. Nodes with and without these changes stay on the same
+  chain.
+- **Not changed after review:** two further ideas were dropped from this
+  release. Rejecting null asset data outputs in the mempool is not needed:
+  v4.8.4 already refuses all three kinds there (tested on regtest). Not
+  penalising headers past `-maxreorg` was only half a fix, because the
+  unconnecting-headers path still bans the peer; it needs its own design.
+- **Testing:**
+  - Linux build and all unit tests pass (local copy of the CI job).
+  - Functional tests: `feature_maxreorgdepth`, `feature_reorg_attack`,
+    `feature_minchainwork`, `p2p_disconnect_ban`, `rpc_invalidateblock`,
+    `rpc_preciousblock` pass. Eight inherited tests fail and two
+    (`feature_block`, `p2p_invalid_block`) give no result, exactly the same
+    way with v4.8.4.
+  - Attack script against a copy of mainnet data (height 5333), v4.8.5 vs
+    v4.8.4: headers with a false declared height are rejected in 0.05 s with
+    `bad-blk-height` (v4.8.4: 0.9 s each, `high-hash`); blocks with an
+    unknown parent in 0.00 s with `prev block not found` (v4.8.4: 0.9 s);
+    a sibling of checkpoint block 5000 gets `checkpoint-mismatch`; five peers
+    60 minutes ahead leave `timeoffset` at 0 (v4.8.4: 3600).
+  - A new node synced mainnet from zero to block 7936 in about 100 s with full
+    checks; its tip matches the public explorer.
+  - Re-sending already known blocks costs 0.01 s each, as in v4.8.4.
+  - Windows cross-build passes.
+
 ### 11. Checkpoint and minimum chain work; more security fixes (v4.8.4, 2026-12-05)
 
 - **What:**

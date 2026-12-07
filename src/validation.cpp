@@ -3962,17 +3962,10 @@ static bool FindUndoPos(CValidationState &state, int nFile, CDiskBlockPos &pos, 
 
 static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
-    // If we are checking a KAWPOW block below a know checkpoint height. We can validate the proof of work using the mix_hash
-    if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
-        CBlockIndex* pcheckpoint = Checkpoints::GetLastCheckpoint(GetParams().Checkpoints());
-        if (fCheckPOW && pcheckpoint && block.nHeight <= (uint32_t)pcheckpoint->nHeight) {
-           if (!CheckProofOfWork(block.GetHash(), block.nBits, consensusParams)) {
-               return state.DoS(50, false, REJECT_INVALID, "high-hash", false, "proof of work failed with mix_hash only check");
-           }
-
-           return true;
-        }
-    }
+    // Nember: no "mix_hash only" shortcut below the last checkpoint. With it, a header
+    // at the checkpoint height could pass with a cheap hash over a mix_hash the sender
+    // picked, and with -checkpoints=0 every header below it could. Our chain is small,
+    // so checking the full KAWPOW hash for those blocks costs little.
 
     uint256 mix_hash;
     // Check proof of work matches claimed amount
@@ -4179,6 +4172,12 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
         CBlockIndex* pcheckpoint = Checkpoints::GetLastCheckpoint(params.Checkpoints());
         if (pcheckpoint && nHeight < pcheckpoint->nHeight)
             return state.DoS(100, error("%s: forked chain older than last checkpoint (height %d)", __func__, nHeight), REJECT_CHECKPOINT, "bad-fork-prior-to-checkpoint");
+
+        // Nember: a block at a checkpoint height must be the checkpointed block.
+        const MapCheckpoints& checkpoints = params.Checkpoints().mapCheckpoints;
+        MapCheckpoints::const_iterator cp = checkpoints.find(nHeight);
+        if (cp != checkpoints.end() && cp->second != block.GetHash())
+            return state.DoS(100, error("%s: block at height %d does not match the checkpoint", __func__, nHeight), REJECT_CHECKPOINT, "checkpoint-mismatch");
     }
 
     // Check timestamp against prev

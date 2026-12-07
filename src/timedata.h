@@ -11,7 +11,11 @@
 #include <stdint.h>
 #include <vector>
 
-static const int64_t DEFAULT_MAX_TIME_ADJUSTMENT = 70 * 60;
+// Nember: peers may no longer move our clock by default (Bitcoin Core 27 did the same).
+// With 60 s blocks the old 70 minute window was far wider than the 12 minute
+// future-block limit of DGW, so a few inbound peers could make a pool mine blocks
+// the rest of the network rejects. -maxtimeadjustment=<seconds> still allows it.
+static const int64_t DEFAULT_MAX_TIME_ADJUSTMENT = 0;
 
 class CNetAddr;
 

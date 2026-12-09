@@ -19,6 +19,7 @@
 #include "rpc/mining.h"
 #include "rpc/safemode.h"
 #include "rpc/server.h"
+#include "support/cleanse.h"
 #include "script/sign.h"
 #include "timedata.h"
 #include "util.h"
@@ -166,6 +167,8 @@ UniValue getmywords(const JSONRPCRequest& request)
     uint256 hash;
 
     pwallet->GetBip39Data(hash, vchWords, vchPassphrase, vchSeed);
+    // The seed is not returned; do not leave a copy of it on the heap.
+    if (!vchSeed.empty()) memory_cleanse(vchSeed.data(), vchSeed.size());
 
     UniValue ret(UniValue::VOBJ);
 

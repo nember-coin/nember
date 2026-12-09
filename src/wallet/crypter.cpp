@@ -162,10 +162,16 @@ bool CCryptoKeyStore::Lock()
     {
         LOCK(cs_KeyStore);
         vMasterKey.clear();
-    }
 
-    vchWords.clear();
-    vchPassphrase.clear();
+        // Wipe the decrypted BIP39 data so it does not stay in memory while
+        // the wallet is locked. Unlock() decrypts it again.
+        if (!vchWords.empty()) memory_cleanse(vchWords.data(), vchWords.size());
+        if (!vchPassphrase.empty()) memory_cleanse(vchPassphrase.data(), vchPassphrase.size());
+        if (!g_vchSeed.empty()) memory_cleanse(g_vchSeed.data(), g_vchSeed.size());
+        vchWords.clear();
+        vchPassphrase.clear();
+        g_vchSeed.clear();
+    }
 
     NotifyStatusChanged(this);
     return true;

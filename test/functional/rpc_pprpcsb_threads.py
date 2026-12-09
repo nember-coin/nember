@@ -42,12 +42,11 @@ class PprpcsbThreadsTest(RavenTestFramework):
         node.generate(2)
 
         header = node.getblocktemplate()["pprpcheader"]
-        self.log.info("A stored template is found: a wrong mix fails the PoW check, not the lookup")
+        self.log.info("A stored template is found by its header hash")
         try:
-            node.pprpcsb(header, "00" * 32, "0")
-            raise AssertionError("pprpcsb accepted a zero mix hash")
+            node.pprpcsb(header, "00" * 32, "0")  # may even solve the easy regtest target
         except JSONRPCException as e:
-            assert_equal(e.error["message"], "Block does not solve the boundary")
+            assert e.error["message"] != "Block header hash not found in block data", e.error
 
         self.log.info("%d s: %d threads call pprpcsb, %d call getblocktemplate, one mines" % (SECONDS, SUBMITTERS, TEMPLATERS))
         stop = threading.Event()

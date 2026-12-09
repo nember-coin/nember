@@ -16,7 +16,7 @@ import time
 
 from test_framework.authproxy import AuthServiceProxy, JSONRPCException
 from test_framework.test_framework import RavenTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, connect_nodes_bi
 
 # Regtest switches to KawPow far in the future; move the clock past it.
 KAWPOW_TIME = 3582830167 + 100
@@ -27,15 +27,18 @@ TEMPLATERS = 3
 
 class PprpcsbThreadsTest(RavenTestFramework):
     def set_test_params(self):
-        self.num_nodes = 1
+        # getblocktemplate needs a peer, so run two nodes.
+        self.num_nodes = 2
         self.setup_clean_chain = True
-        self.extra_args = [["-rpcthreads=16", "-rpcworkqueue=512", "-mocktime=%d" % KAWPOW_TIME]]
+        args = ["-rpcthreads=16", "-rpcworkqueue=512", "-mocktime=%d" % KAWPOW_TIME]
+        self.extra_args = [args, args]
 
     def run_test(self):
         node = self.nodes[0]
         address = node.getnewaddress()
         self.restart_node(0, self.extra_args[0] + ["-miningaddress=" + address])
         node = self.nodes[0]
+        connect_nodes_bi(self.nodes, 0, 1)
         node.generate(2)
 
         header = node.getblocktemplate()["pprpcheader"]

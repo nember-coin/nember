@@ -51,6 +51,10 @@ The stratum port listens on `127.0.0.1` only. Use `--host` with a home-network
 address only if the miner runs on another computer at home, and never forward
 the port on the router.
 
+A miner that stops reading its jobs is disconnected, so it cannot hold up the
+others; a new connection has 30 seconds to log in (`--auth-timeout`), and a
+message longer than 4 KiB closes the connection.
+
 3. Start the miner
 ------------------
 

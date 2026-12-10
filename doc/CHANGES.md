@@ -16,6 +16,24 @@ Base
 Entries
 -------
 
+### 13. Checkpoint and minimum chain work at block 10000 (v4.8.6, 2026-12)
+
+- **What:** mainnet checkpoint at block 10000
+  (`00000000059b05b8bbceb473519f0fb55b82d7ee096cf3f6d3318d6c53d1e25c`),
+  `nMinimumChainWork` set to the chain work at that block
+  (`0xd7a5e134e547`), `defaultAssumeValid` set to that block, and
+  `chainTxData` updated. The values were read from two nodes that synced the
+  chain independently, and agree. The checkpoint at block 5000 stays.
+- **Why:** the usual step before each release (as in Bitcoin Core's release
+  process): a new node ignores header chains with less work than the real one
+  and skips signature checks below a block everyone already accepts.
+- **Consensus impact:** nodes refuse any chain that does not contain block
+  10000 with the hash above. Block 10000 was more than 2000 blocks deep when
+  it was chosen, far below the 60-block reorganisation limit, so the real
+  chain is not affected. Nodes with and without this change stay on the same
+  chain.
+- **Testing:** see the pull request and the release notes.
+
 ### 12. Cheaper rejection of bad headers, no peer clock adjustment (v4.8.5, 2026-12-07)
 
 - **What:** three changes, each in its own commit:

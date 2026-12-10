@@ -857,11 +857,16 @@ static UniValue pprpcsb(const JSONRPCRequest& request) {
     if (!ParseUInt64(str_nonce, &nonce, 16))
         throw JSONRPCError(RPC_INVALID_PARAMS, "Invalid hex nonce");
 
-    if (!mapRVNKAWBlockTemplates.count(header_hash))
-        throw JSONRPCError(RPC_INVALID_PARAMS, "Block header hash not found in block data");
-
     std::shared_ptr<CBlock> blockptr = std::make_shared<CBlock>();
-    *blockptr = mapRVNKAWBlockTemplates.at(header_hash);
+    {
+        // getblocktemplate writes and clears this map under cs_main, so read
+        // it under the same lock; otherwise concurrent RPC threads race.
+        LOCK(cs_main);
+        auto it = mapRVNKAWBlockTemplates.find(header_hash);
+        if (it == mapRVNKAWBlockTemplates.end())
+            throw JSONRPCError(RPC_INVALID_PARAMS, "Block header hash not found in block data");
+        *blockptr = it->second;
+    }
 
     blockptr->nNonce64 = nonce;
     blockptr->mix_hash = uint256S(mix_hash);

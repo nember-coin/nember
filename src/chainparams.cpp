@@ -227,11 +227,11 @@ public:
 
 
         // The best chain should have at least this much work
-        // Nember: chain work at block 5000 (2026-12-05), read from two independently synced nodes.
-        consensus.nMinimumChainWork = uint256S("0x0000000000000000000000000000000000000000000000000000406e6973daeb");
+        // Nember: chain work at block 10000 (2026-12-09), read from two independently synced nodes.
+        consensus.nMinimumChainWork = uint256S("0x0000000000000000000000000000000000000000000000000000d7a5e134e547");
 
-        // By default assume that the signatures in ancestors of this block are valid. Block# 5000
-        consensus.defaultAssumeValid = uint256S("0x0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79");
+        // By default assume that the signatures in ancestors of this block are valid. Block# 10000
+        consensus.defaultAssumeValid = uint256S("0x00000000059b05b8bbceb473519f0fb55b82d7ee096cf3f6d3318d6c53d1e25c");
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
@@ -276,15 +276,16 @@ public:
         checkpointData = (CCheckpointData) {
             {
                 { 5000, uint256S("0x0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79")},
+                {10000, uint256S("0x00000000059b05b8bbceb473519f0fb55b82d7ee096cf3f6d3318d6c53d1e25c")},
             }
         };
 
         chainTxData = ChainTxData{
-            // Data as of block 0000000005cfc8232992e1ad39ab8dcb08760dc1c04bd0f24a43c71177346f79 (height 5000)
-            1796483719, // * UNIX timestamp of last known number of transactions
-            5001,       // * total number of transactions between genesis and that timestamp
+            // Data as of block 00000000059b05b8bbceb473519f0fb55b82d7ee096cf3f6d3318d6c53d1e25c (height 10000)
+            1796789058, // * UNIX timestamp of last known number of transactions
+            10117,      // * total number of transactions between genesis and that timestamp
                         //   (the tx=... number in the SetBestChain debug.log lines)
-            0.0203      // * estimated number of transactions per second after that timestamp
+            0.0172      // * estimated number of transactions per second after that timestamp
         };
 
         /** RVN Start **/

@@ -173,6 +173,8 @@ BASE_SCRIPTS= [
     'rpc_named_arguments.py',
     'rpc_uptime.py',
     'rpc_getkawpowhash_threads.py',
+    'rpc_pprpcsb_threads.py',
+    'wallet_bip44_lock.py',
     'rpc_assettransfer.py',
     'feature_loadblock.py',
     'p2p_leak_tx.py'

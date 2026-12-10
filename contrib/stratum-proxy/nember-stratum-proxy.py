@@ -26,6 +26,9 @@ import urllib.error
 import urllib.request
 
 KAWPOW_EPOCH_LENGTH = 7500
+# Unsent data a miner may have queued before it counts as not reading
+# (a job is about 400 bytes, so this is hundreds of jobs).
+MAX_WRITE_BUFFER = 256 * 1024
 
 # --------------------------------------------------------------------------
 # Keccak-256 (the original Keccak padding used by ethash, not NIST SHA3-256).
@@ -161,9 +164,11 @@ class NodeRPC:
 # Stratum server (the plain "stratum+tcp" flavour of kawpowminer)
 
 class Proxy:
-    def __init__(self, rpc, poll_seconds):
+    def __init__(self, rpc, poll_seconds, send_timeout=30.0, auth_timeout=30.0):
         self.rpc = rpc
         self.poll_seconds = poll_seconds
+        self.send_timeout = send_timeout
+        self.auth_timeout = auth_timeout
         self.clients = set()
         self.jobs = {}          # job id -> (header hash, height)
         self.job_counter = 0
@@ -203,32 +208,83 @@ class Proxy:
         if clean:
             log("new block template: height %d, bits %s, %d transaction(s)" % (height, tpl["bits"], len(tpl.get("transactions", []))))
         self.current_height = height
+        # Never wait for a miner here: one that stops reading must not stop
+        # the jobs for the others (or the template polling).
         for w in list(self.clients):
-            await self.send_job(w)
+            for obj in self.job_messages():
+                self.write(w, obj)
 
-    async def send(self, writer, obj):
+    def write(self, writer, obj):
+        """Queue a message without waiting. A miner whose unread data passes
+        MAX_WRITE_BUFFER is not reading and is dropped."""
+        if writer.is_closing():
+            return False
+        if writer.transport.get_write_buffer_size() > MAX_WRITE_BUFFER:
+            log("closing a miner: not reading (%d bytes unsent)" % writer.transport.get_write_buffer_size())
+            self.drop(writer)
+            return False
         try:
             writer.write((json.dumps(obj) + "\n").encode())
-            await writer.drain()
         except (ConnectionError, OSError):
-            self.clients.discard(writer)
+            self.drop(writer)
+            return False
+        return True
+
+    async def send(self, writer, obj):
+        if not self.write(writer, obj):
+            return
+        try:
+            # A miner that stops reading would block drain() forever and stop
+            # the jobs for everyone; drop it instead.
+            await asyncio.wait_for(writer.drain(), self.send_timeout)
+        except asyncio.TimeoutError:
+            log("closing a miner: not reading (send timeout %d s)" % self.send_timeout)
+            self.drop(writer)
+        except (ConnectionError, OSError):
+            self.drop(writer)
+
+    def drop(self, writer):
+        """Stop sending to a connection and abort it; handle_client cleans up."""
+        self.clients.discard(writer)
+        if writer.transport is not None:
+            writer.transport.abort()
+
+    def job_messages(self):
+        if not self.current:
+            return []
+        return [{"id": None, "method": "mining.set_target", "params": [self.current[3]]},
+                {"id": None, "method": "mining.notify", "params": self.current}]
 
     async def send_job(self, writer):
-        if self.current:
-            await self.send(writer, {"id": None, "method": "mining.set_target", "params": [self.current[3]]})
-            await self.send(writer, {"id": None, "method": "mining.notify", "params": self.current})
+        for obj in self.job_messages():
+            await self.send(writer, obj)
 
     async def handle_client(self, reader, writer):
         peer = writer.get_extra_info("peername")
         log("miner connected from %s:%s" % peer[:2])
         try:
             while True:
-                line = await reader.readline()
+                # Until it has logged in, a connection gets auth_timeout seconds per line.
+                # After that there is no idle limit: in solo mining a working miner
+                # may send nothing until it finds a block.
+                timeout = None if writer in self.clients else self.auth_timeout
+                try:
+                    line = await asyncio.wait_for(reader.readline(), timeout)
+                except asyncio.TimeoutError:
+                    log("closing a connection: no login within %d s" % self.auth_timeout)
+                    break
+                except ValueError:      # line longer than the stream limit
+                    log("closing a connection: message too long")
+                    break
+                except (ConnectionError, OSError):
+                    break
                 if not line:
                     break
                 try:
                     msg = json.loads(line)
                 except ValueError:
+                    continue
+                if not isinstance(msg, dict):
                     continue
                 await self.handle_message(writer, msg)
         finally:
@@ -265,7 +321,9 @@ class Proxy:
     async def submit(self, params):
         try:
             _worker, job_id, nonce, header, mix = params[:5]
-        except ValueError:
+        except (ValueError, TypeError, KeyError):
+            return False, [20, "bad submit", None]
+        if not all(isinstance(v, str) for v in (job_id, nonce, header, mix)):
             return False, [20, "bad submit", None]
         header, nonce, mix = strip0x(header), strip0x(nonce), strip0x(mix)
         if job_id not in self.jobs or self.jobs[job_id][0] != header:
@@ -301,8 +359,9 @@ async def main_async(args):
     rpc = NodeRPC("http://%s:%d/" % (args.rpchost, args.rpcport), args.cookie, args.rpcuser, args.rpcpassword)
     info = await rpc.call("getblockchaininfo")
     log("node: chain %s, height %d" % (info["chain"], info["blocks"]))
-    proxy = Proxy(rpc, args.poll)
-    server = await asyncio.start_server(proxy.handle_client, args.host, args.port)
+    proxy = Proxy(rpc, args.poll, args.send_timeout, args.auth_timeout)
+    # Real stratum lines are well under 4 KiB; a longer one closes the connection.
+    server = await asyncio.start_server(proxy.handle_client, args.host, args.port, limit=4096)
     log("stratum listening on %s:%d; start the miner with -P stratum+tcp://%s@%s:%d"
         % (args.host, args.port, "nember", args.host, args.port))
     async with server:
@@ -320,6 +379,10 @@ def main():
     p.add_argument("--rpcuser", help="RPC user instead of the cookie")
     p.add_argument("--rpcpassword", default="")
     p.add_argument("--poll", type=float, default=2.0, help="seconds between template checks (default 2)")
+    p.add_argument("--send-timeout", type=float, default=30.0,
+                   help="drop a miner that does not read a job within this many seconds (default 30)")
+    p.add_argument("--auth-timeout", type=float, default=30.0,
+                   help="seconds a new connection has to log in (default 30)")
     args = p.parse_args()
     testnet = not args.mainnet
     if args.rpcport is None:

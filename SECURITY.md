@@ -16,6 +16,26 @@ used. A maintainer will answer as soon as they can. Once a fix is released,
 the problem and the fix are described in public, and the reporter is credited
 if they wish.
 
+Severity and disclosure
+-----------------------
+
+Each problem gets one of these classes (adapted from Bitcoin Core):
+
+- **Critical:** inflation, theft, a consensus split, or remote code execution.
+- **High:** a remote crash or denial of service with default settings.
+- **Medium:** needs non-default settings, or only degrades service.
+- **Low:** hard to exploit, or minor impact.
+
+Details of a problem stay private until a fixed release is out and the
+project's own nodes run it. They are then published:
+
+- **Low and Medium:** 14 days after the fixed release.
+- **High and Critical:** at least 14 days after the fixed release, and only
+  once most of the network runs it.
+
+The release notes say that a release contains security fixes, so everyone
+knows to update, even before the details are public.
+
 Nember is a small volunteer project. There is no paid bug bounty at the
 moment; if that changes, it will be announced here.
 

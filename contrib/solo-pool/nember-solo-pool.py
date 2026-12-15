@@ -326,6 +326,9 @@ class Miner:
         self.job_counter = 0
         self.shares = 0
         self.bad_shares = 0
+        self.stale_shares = 0
+        self.agent = ""                      # miner software, from mining.subscribe
+        self.logged_reject = False           # first refused share of a connection is logged
         self.share_hashes = share_hashes     # vardiff: average hashes per share
         self.window_start = time.time()
         self.window_shares = 0
@@ -346,6 +349,7 @@ class AddressStats:
         self.workers = set()
         self.shares = 0
         self.invalid_shares = 0
+        self.stale_shares = 0
         self.blocks = 0
         self.last_share = 0.0
         self.recent = collections.deque()   # (time, hashes) of accepted shares
@@ -441,6 +445,7 @@ class Pool:
                 "hashrate": round(s.hashrate(now)),
                 "shares": s.shares,
                 "invalid_shares": s.invalid_shares,
+                "stale_shares": s.stale_shares,
                 "blocks": s.blocks,
                 "last_share": iso(s.last_share) if s.last_share else None,
             })
@@ -569,7 +574,10 @@ class Pool:
             if self.conns_per_ip[ip] <= 0:
                 del self.conns_per_ip[ip]
             writer.close()
-            log("miner disconnected%s" % (" (%s)" % miner.name if miner.address else ""))
+            log("miner disconnected%s" % (
+                " (%s, %s: %d accepted, %d invalid, %d stale)"
+                % (miner.name, miner.agent or "unknown miner", miner.shares, miner.bad_shares,
+                   miner.stale_shares) if miner.address else ""))
 
     async def handle_message(self, miner, msg):
         mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or []
@@ -584,6 +592,8 @@ class Pool:
                 reply["error"] = [20, "use stratum+tcp://", None]
             else:
                 reply["result"] = [None, ""]
+                if params:
+                    miner.agent = "".join(c for c in str(params[0]) if c.isprintable())[:40]
         elif method in ("mining.hello", "eth_submitLogin"):
             reply["error"] = [20, "use stratum+tcp://", None]
         elif method == "mining.authorize":
@@ -624,10 +634,27 @@ class Pool:
         log("miner authorized: %s (rewards go to %s)" % (miner.name, address))
         await self.send_job(miner, True)
 
+    def log_reject(self, miner, error):
+        # Once per connection, so a broken miner cannot flood the log.
+        if not miner.logged_reject:
+            miner.logged_reject = True
+            log("share refused: %s (%s): %s" % (miner.name if miner.address else miner.ip,
+                                                 miner.agent or "unknown miner", error[1]))
+
     def bad(self, miner, error):
         miner.bad_shares += 1
         if miner.address:
             self.stats[miner.address].invalid_shares += 1
+        self.log_reject(miner, error)
+        return False, error
+
+    def stale(self, miner, error):
+        # Stale work is normal (a block was found meanwhile) and is not held against
+        # the miner, but it is counted so a miner that only sends stale work shows up.
+        miner.stale_shares += 1
+        if miner.address:
+            self.stats[miner.address].stale_shares += 1
+        self.log_reject(miner, error)
         return False, error
 
     async def submit(self, miner, params):
@@ -644,11 +671,10 @@ class Pool:
         except (ValueError, TypeError):
             return self.bad(miner, [20, "bad submit", None])
         job = miner.jobs.get(job_id)
-        # Stale work is normal (a block was found meanwhile) and is not held against the miner.
         if not job or job.header_hash != header.lower():
-            return False, [21, "stale job", None]
+            return self.stale(miner, [21, "stale job", None])
         if self.template and job.template.height < self.template.height:
-            return False, [21, "stale job (block %d already found)" % job.template.height, None]
+            return self.stale(miner, [21, "stale job (block %d already found)" % job.template.height, None])
         if nonce in job.nonces:
             return self.bad(miner, [22, "duplicate share", None])
         job.nonces.add(nonce)

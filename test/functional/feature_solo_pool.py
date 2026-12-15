@@ -300,6 +300,8 @@ class SoloPoolTest(RavenTestFramework):
         assert_equal(sorted(by_addr[self.addr_a]["workers"]), ["rig1", "rig2"])
         assert by_addr[self.addr_a]["invalid_shares"] >= 1      # the duplicate
         assert by_addr[self.addr_b]["invalid_shares"] >= 1      # the wrong mix hash
+        assert by_addr[self.addr_a]["stale_shares"] >= 1        # work from before the new block
+        assert by_addr[self.addr_b]["stale_shares"] >= 1        # another miner's job id
         assert "127.0.0.1" not in json.dumps(stats)               # no IP addresses
 
     def closed(self, sock, timeout=10):

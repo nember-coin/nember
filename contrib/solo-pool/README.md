@@ -87,9 +87,12 @@ before the last block) are normal and never count against a miner.
 
 Statistics: with `--stats-file pool.json` the pool writes, every few
 seconds, per payout address the workers, estimated hashrate (last 10
-minutes, from shares), valid and invalid shares, blocks found, and the last
-50 blocks (height, hash, address, reward). No IP addresses are written. Every
-5 minutes the log shows a one-line summary.
+minutes, from shares), valid, invalid and stale shares, blocks found, and the
+last 50 blocks (height, hash, address, reward). No IP addresses are written.
+Every 5 minutes the log shows a one-line summary. The first refused share of
+each connection is logged with its reason and the miner software it reported
+at subscribe, and a closed connection logs its accepted, invalid and stale
+counts, so a miner whose shares are all refused is easy to spot.
 
 In Docker or on Unraid, the node image can run the pool next to the node:
 set `NEMBER_SOLO_POOL=yes` and publish port 16364 (see

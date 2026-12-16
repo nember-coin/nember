@@ -24,6 +24,7 @@ Mining real EmberPow blocks through the pool is tested on a testnet copy with
 a GPU (see contrib/solo-pool/README.md).
 """
 
+import asyncio
 import importlib.util
 import json
 import os
@@ -145,6 +146,8 @@ class SoloPoolTest(RavenTestFramework):
         self.pool_mod = load_pool_module(self.options.srcdir)
 
         self.test_vardiff_rule()
+        self.test_merkle_branch()
+        self.test_submitblock_retry()
         self.test_coinbase_tag_rule()
         self.test_block_contents(node)
 
@@ -248,6 +251,18 @@ class SoloPoolTest(RavenTestFramework):
         self.log.info("Each miner and each connection gets different work")
         assert len({job_a[1], job_b[1], job_a2[1]}) == 3
 
+        self.log.info("One login per connection: the same name again is fine, another one is refused")
+        assert_equal(a.call("mining.authorize", [self.addr_a + ".rig1", "x"])["result"], True)
+        reply = a.call("mining.authorize", [self.addr_b + ".rig1", "x"])
+        assert_equal(reply["result"], False)
+        assert_equal(reply["error"][0], 20)
+        assert_equal(a.jobs[-1][1], job_a[1])      # still mining for the first address
+
+        self.log.info("Stats list an address only once it has an accepted share")
+        time.sleep(6)       # the stats file is written every 5 s
+        with open(self.stats_file) as f:
+            assert_equal(json.load(f)["miners"], [])
+
         self.log.info("A valid share is accepted once, then refused as duplicate")
         nonce, mix = share(node, job_a, 0)
         assert_equal(a.submit(job_a, nonce, mix)["result"], True)
@@ -256,6 +271,10 @@ class SoloPoolTest(RavenTestFramework):
         self.log.info("Wrong mix hash is refused")
         nonce, mix = share(node, job_b, 1000)
         assert_equal(b.submit(job_b, nonce, "11" * 32)["error"][0], 23)
+        nonce2, mix2 = share(node, job_b, 1500)
+        assert_equal(b.submit(job_b, nonce2, mix2)["result"], True)
+        nonce2, mix2 = share(node, job_a2, 1700)
+        assert_equal(a2.submit(job_a2, nonce2, mix2)["result"], True)
         self.log.info("Another miner's job id with this miner's header is refused as stale")
         assert_equal(b.submit(job_a, nonce, mix)["error"][0], 21)
 
@@ -268,6 +287,53 @@ class SoloPoolTest(RavenTestFramework):
         assert_equal(a.submit(new_a, nonce, mix)["result"], True)
         for c in (a, b, a2):
             c.close()
+
+    def test_merkle_branch(self):
+        self.log.info("Merkle branch computed once per template gives the same root")
+        m = self.pool_mod
+        for n in range(12):
+            txids = [m.sha256d(bytes([i, n])) for i in range(n)]
+            cb = m.sha256d(b"coinbase%d" % n)
+            assert_equal(m.merkle_root_from_branch(cb, m.merkle_branch(txids)), m.merkle_root([cb] + txids))
+
+    def test_submitblock_retry(self):
+        self.log.info("submitblock is tried again when the node cannot take the call")
+        m = self.pool_mod
+
+        class FakeRPC:
+            def __init__(self, answers):
+                self.answers, self.calls = list(answers), []
+
+            async def call(self, method, *params):
+                self.calls.append(method)
+                if method == "submitblock":
+                    a = self.answers.pop(0)
+                    if isinstance(a, Exception):
+                        raise a
+                    return a
+                if method == "getblockhash":
+                    return "00" * 32
+                if method == "getblockheader":
+                    return {"merkleroot": m.uint256_to_hex(self.job.merkle)}
+
+        class Args:
+            max_checks = 1
+
+        tpl = m.Template({"height": 5, "version": 0x30000000, "previousblockhash": "11" * 32, "curtime": 1,
+                          "bits": "207fffff", "coinbasevalue": 0, "transactions": []})
+        miner = m.Miner(None, "ip", b"\0" * 4, 1)
+        miner.address = "addr"
+        for answers, found, tries in (([RuntimeError("Work queue depth exceeded"), None], 1, 2),
+                                      ([RuntimeError("timed out"), "duplicate"], 1, 2),
+                                      (["high-hash"], 0, 1)):
+            async def run():
+                rpc = FakeRPC(answers)
+                pool = m.Pool(rpc, Args())
+                pool.stats["addr"] = m.AddressStats()
+                job = rpc.job = m.Job("1", tpl, b"\x51", b"\0" * 4)
+                await pool.submit_block(miner, job, 1, "22" * 32, "33" * 32)
+                return pool.stats["addr"].blocks, rpc.calls.count("submitblock")
+            assert_equal(asyncio.run(run()), (found, tries))
 
     def test_vardiff_rule(self):
         self.log.info("Vardiff rule: aims at the share interval, at most 4x per step, never below the minimum")
@@ -324,6 +390,19 @@ class SoloPoolTest(RavenTestFramework):
         self.log.info("No login within the time limit: connection closed")
         s = self.raw()
         assert self.closed(s, 6)
+        s.close()
+
+        self.log.info("Login time counts from connecting: messages do not extend it")
+        s = self.raw()
+        start = time.time()
+        for _ in range(4):
+            try:
+                s.sendall(b"{}\n")
+            except OSError:
+                break
+            time.sleep(1)
+        assert self.closed(s, 3)
+        assert time.time() - start < 5.5
         s.close()
 
         self.log.info("Over-long message: connection closed")

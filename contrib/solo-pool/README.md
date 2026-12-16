@@ -76,17 +76,27 @@ Limits (protect the node, which checks every share):
 | `--max-connections` | 1000 | all miners together |
 | `--max-per-ip` | 32 | connections from one IP address |
 | `--max-msgs-per-second` | 50 | per connection; more closes it |
-| `--auth-timeout` | 30 | seconds to log in |
-| `--idle-timeout` | 900 | a logged-in connection that sends nothing for this long is closed |
+| `--auth-timeout` | 30 | seconds from connecting to logging in (sending other messages does not extend it) |
+| `--idle-timeout` | 300 | a logged-in connection that sends nothing for this long is closed; TCP keepalive also notices a miner whose network went away in about two minutes |
 | `--send-timeout` | 30 | a connection that does not read what the pool sends within this time is closed, so one stuck client cannot hold up new jobs for the others |
 | `--ban-bad-shares`, `--ban-seconds` | 50, 600 | an IP whose connection sends this many invalid shares (more than valid ones) is refused for this long |
 | `--max-checks` | 4 | shares checked by the node at the same time |
+
+One login per connection: logging in again with the same name is answered
+yes, another address or worker is refused (open a new connection for it).
+Five failed logins close the connection. Address checks are cached and at
+most two run at a time, so logins cannot crowd out block templates and
+`submitblock` in the node's RPC queue. A found block is sent to the node up
+to three times if the node cannot take the call. A share is a duplicate if
+the same nonce was sent for the same work, even under another job id.
 
 Messages longer than 4 KB close the connection. Stale shares (work from
 before the last block) are normal and never count against a miner.
 
 Statistics: with `--stats-file pool.json` the pool writes, every few
-seconds, per payout address the workers, estimated hashrate (last 10
+seconds, per payout address that has had an accepted share (at most 64
+workers per address; an address with no block and no share for 7 days is
+dropped) the workers, estimated hashrate (last 10
 minutes, from shares), valid, invalid and stale shares, blocks found, and the
 last 50 blocks (height, hash, address, reward). No IP addresses are written.
 Every 5 minutes the log shows a one-line summary. The first refused share of

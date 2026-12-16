@@ -86,6 +86,7 @@ class ExplorerTest(RavenTestFramework):
         sync_blocks(self.nodes)
 
         self.check_concentration(ex)
+        self.check_limits(ex)
 
         self.log.info("Start the explorer")
         url = urlparse(node.url)
@@ -232,6 +233,10 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(self.get("/tx/" + "00" * 32)[0], 404)
         assert_equal(self.get("/address/notanaddress")[0], 404)
         assert_equal(self.get("/block/<script>")[0], 404)
+        assert_equal(self.get("/search?q=%D9%A3")[0], 404)        # an Arabic-Indic digit is no block number
+        status, _, body = self.get("/block/" + str(node.getblockcount() - 1))
+        assert_equal(status, 200)
+        assert "Next" in body and "Confirmations" in body
 
     def write_pool(self, data):
         tmp = self.pool_file + ".tmp"
@@ -300,6 +305,40 @@ class ExplorerTest(RavenTestFramework):
         os.remove(self.pool_file)
         assert_equal(self.get("/address/" + miner)[0], 200)
         assert_equal(self.get("/api/pool/" + miner)[0], 404)
+
+    def check_limits(self, ex):
+        self.log.info("Address ranges follow the index's transaction counts")
+        idx = ex.Index(":memory:", None, "regtest", 6)
+        rows = [(h, "%064x" % h, 0, 1, 0, 0, "", "") for h in range(1, 30001)]
+        for h in range(100, 110):
+            rows[h - 1] = (h, "%064x" % h, 0, 5000, 0, 0, "", "")
+        rows[200 - 1] = (200, "%064x" % 200, 0, 50000, 0, 0, "", "")
+        idx.db.executemany("INSERT INTO blocks VALUES (?,?,?,?,?,?,?,?)", rows)
+        e = ex.Explorer(None, idx, "regtest")
+        assert_equal(e.window_start(30000), 30000 - ex.ADDRESS_WINDOW_MAX + 1)   # quiet blocks: block cap
+        assert_equal(e.window_start(109), 106)       # 4 x 5000 transactions
+        assert_equal(e.window_start(200), 200)       # one big block on its own
+        assert_equal(e.window_start(205), 201)       # stops before the big block
+        assert_equal(e.window_start(30500), 30500 - ex.ADDRESS_WINDOW + 1)       # not indexed yet: fixed range
+
+        self.log.info("Block summary: read once, transactions listed up to the limit")
+        calls = []
+
+        def rpc(method, *params):
+            calls.append(method)
+            tx = lambda i: {"txid": "%064x" % i, "vin": [{"coinbase": "00"} if i == 0 else {"txid": "aa"}],
+                            "vout": [{"value": 1, "scriptPubKey": {"addresses": ["x"]}}]}
+            return {"height": 5, "hash": "bb" * 32, "time": 0, "difficulty": 1, "size": 10,
+                    "tx": [tx(i) for i in range(ex.BLOCK_TXS_SHOWN + 3)]}
+        e = ex.Explorer(rpc, idx, "regtest")
+        for _ in range(3):
+            summary = e.block_summary("bb" * 32)
+        assert_equal(calls, ["getblock"])
+        assert_equal(len(summary["rows"]), ex.BLOCK_TXS_SHOWN)
+        assert_equal(len(summary["txids"]), ex.BLOCK_TXS_SHOWN + 3)
+
+        self.log.info("Only ASCII digits are block numbers")
+        assert ex.NUMBER_RE.fullmatch("123") and not ex.NUMBER_RE.fullmatch("\u0663")
 
     def check_concentration(self, ex):
         self.log.info("Concentration: shares, majority count and the more-than-half warning")

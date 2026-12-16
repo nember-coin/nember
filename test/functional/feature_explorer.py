@@ -201,6 +201,28 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(self.api("address/" + payee)["balance"],
                      "%.8f" % (Decimal(node.getaddressbalance({"addresses": [payee]})["balance"]) / 100000000))
 
+        self.log.info("Address page reads transactions in block ranges, newest first")
+        busy = node.getnewaddress()
+        old_txid = node.sendtoaddress(busy, 1)
+        node.generate(1)
+        node.generate(250)                      # more than one ADDRESS_WINDOW back
+        sync_blocks(self.nodes)
+        self.wait_indexed(node)
+        body = self.get("/address/" + busy)[2]
+        assert old_txid in body                 # found in an older block range
+        assert "The latest 50 transactions are shown" not in body
+        new_txids = [node.sendtoaddress(busy, 0.01) for _ in range(55)]
+        node.generate(1)
+        sync_blocks(self.nodes)
+        self.wait_indexed(node)
+        body = self.get("/address/" + busy)[2]
+        assert "The latest 50 transactions are shown" in body
+        assert_equal(body.count("/tx/"), 50)
+        assert old_txid not in body             # only the newest 50
+        # the balance from unspent outputs equals the node's full-history balance
+        assert_equal(self.api("address/" + busy)["balance"],
+                     "%.8f" % (Decimal(node.getaddressbalance({"addresses": [busy]})["balance"]) / 100000000))
+
         self.log.info("Search")
         assert self.get("/search?q=7")[1].endswith("/block/7")
         assert self.get("/search?q=" + node.getblockhash(9))[1].endswith("/block/" + node.getblockhash(9))

@@ -537,6 +537,11 @@ def parse_iso(text):
 
 
 ADDRESS_RE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{26,35}")
+# Address page: transactions are read from the node in block ranges, so an
+# address with millions of transactions cannot exhaust the node's memory.
+ADDRESS_WINDOW = 200   # blocks per getaddresstxids call
+ADDRESS_LATEST = 50    # transactions shown
+ADDRESS_CACHE = 256    # address lookups kept until the next block
 
 
 class PoolStats:
@@ -608,6 +613,8 @@ class Explorer:
     def __init__(self, rpc, index, chain, pool=None):
         self.rpc, self.index, self.chain, self.pool = rpc, index, chain, pool
         self.peer_cache = None
+        self.addr_lock = threading.Lock()
+        self.addr_cache = collections.OrderedDict()  # (address, tip height) -> address_info()
 
     def supply_box(self):
         s = self.index.supply()
@@ -934,25 +941,57 @@ class Explorer:
                 table(["#", "To", "NEMB"], outs, num=(2,)) + "</section>")
         return page("Transaction", body, self.chain)
 
+    def address_info(self, addr):
+        """Balance and latest transactions of an address, without its whole history.
+
+        getaddressbalance and an open-ended getaddresstxids make the node load
+        every index entry of the address into memory at once. For an address
+        with millions of transactions that takes gigabytes and can get the node
+        killed for lack of memory. So the balance comes from the address's
+        unspent outputs, and the transactions from block ranges of
+        ADDRESS_WINDOW blocks, newest first, until ADDRESS_LATEST are found.
+        One lookup runs at a time and the answer is kept until the next block.
+        Raises RuntimeError when the node has no address index.
+        """
+        tip = self.rpc("getblockcount")
+        with self.addr_lock:
+            key = (addr, tip)
+            if key in self.addr_cache:
+                self.addr_cache.move_to_end(key)
+                return self.addr_cache[key]
+            utxos = self.rpc("getaddressutxos", {"addresses": [addr]})
+            txids, end = [], tip
+            while end >= 1 and len(txids) < ADDRESS_LATEST:
+                start = max(1, end - ADDRESS_WINDOW + 1)
+                found = self.rpc("getaddresstxids", {"addresses": [addr], "start": start, "end": end})
+                txids.extend(reversed(found))  # the node lists them oldest first
+                end = start - 1
+            info = {"balance": sum(u["satoshis"] for u in utxos), "unspent": len(utxos),
+                    "txids": txids[:ADDRESS_LATEST], "more": len(txids) > ADDRESS_LATEST or end >= 1}
+            self.addr_cache[key] = info
+            while len(self.addr_cache) > ADDRESS_CACHE:
+                self.addr_cache.popitem(last=False)
+            return info
+
     def address(self, addr):
         v = self.rpc("validateaddress", addr)
         if not v.get("isvalid"):
             return None
         try:
-            bal = self.rpc("getaddressbalance", {"addresses": [addr]})
-            txids = self.rpc("getaddresstxids", {"addresses": [addr]})
+            info = self.address_info(addr)
         except RuntimeError:
             body = ("<p class=eyebrow>Address</p><h1>Address</h1><p class=idline>%s</p><div class=warn>This node has "
                     "no address index (<span class=mono>addressindex=1</span>), so balances cannot be shown.</div>"
                     % esc(addr)) + self.pool_box(addr)
             return page("Address", body, self.chain)
         mined = self.index.query("SELECT COUNT(*) FROM blocks WHERE payee=?", (addr,))[0][0]
-        rows = [["Balance", fmt(bal["balance"]) + " NEMB"], ["Received in total", fmt(bal["received"]) + " NEMB"],
-                ["Transactions", len(txids)], ["Blocks found", mined]]
+        rows = [["Balance", fmt(info["balance"]) + " NEMB"], ["Unspent outputs", info["unspent"]],
+                ["Blocks found", mined]]
+        more = ("<p class=tip>The latest %d transactions are shown.</p>" % ADDRESS_LATEST) if info["more"] else ""
         body = ("<p class=eyebrow>Address</p><h1>Address</h1><p class=idline>%s</p>" % esc(addr) + kv(rows, num=(1,)) +
                 self.pool_box(addr) +
                 "<section class=sec><div class=sh><h2>Latest transactions</h2></div>" +
-                table(["Transaction"], [[link("tx", t)] for t in txids[::-1][:50]]) + "</section>")
+                table(["Transaction"], [[link("tx", t)] for t in info["txids"]]) + more + "</section>")
         return page("Address", body, self.chain)
 
     def pool_box(self, addr):
@@ -1030,7 +1069,7 @@ class Explorer:
                 return self.pool.summary()
             return self.pool.miner(arg) if ADDRESS_RE.fullmatch(arg) else None
         if what == "address":
-            return {"address": arg, "balance": fmt(self.rpc("getaddressbalance", {"addresses": [arg]})["balance"])}
+            return {"address": arg, "balance": fmt(self.address_info(arg)["balance"])}
         if what == "status":
             return self.status()
         if what == "recent":

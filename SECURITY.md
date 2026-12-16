@@ -69,5 +69,26 @@ Verifying releases
 Every release file comes with a SHA256 checksum. Compare the checksum of your
 download with the published one before running it.
 
+The checksum list `SHA256SUMS` of every release is signed with the Nember
+release key. The signature is the `SHA256SUMS.asc` file next to it.
+
+    Key:         Nember Releases <contact@nember.org> (ed25519)
+    Fingerprint: AA67 DC55 D447 A017 DAD4  B7F8 23C2 0160 0D6C 94C0
+    Valid until: 2029-12-15 (then extended, same fingerprint)
+
+The public key is in this repository at `contrib/verify/nember-releases.asc`
+and on https://nember.org/nember-releases.asc. The same fingerprint is
+published on https://nember.org/docs/security/ and in the Bitcointalk
+announcement thread. If they do not agree, do not trust the key.
+
+    gpg --import contrib/verify/nember-releases.asc
+    gpg --fingerprint contact@nember.org
+    gpg --verify SHA256SUMS.asc SHA256SUMS
+    sha256sum -c --ignore-missing SHA256SUMS
+
+`gpg --verify` must report `Good signature from "Nember Releases
+<contact@nember.org>"`. A warning that the key is not certified with a
+trusted signature is normal. Signed releases start with Nember Core 4.8.6.
+
 Never share your wallet file, passphrase, recovery words or private keys with
 anyone. Nobody from the Nember project will ever ask for them.

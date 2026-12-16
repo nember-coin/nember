@@ -4137,7 +4137,13 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
     int nMaxReorgDepth = gArgs.GetArg("-maxreorg", GetParams().MaxReorganizationDepth());
     int nMinReorgPeers = gArgs.GetArg("-minreorgpeers", GetParams().MinReorganizationPeers());
     int nMinReorgAge = gArgs.GetArg("-minreorgage", GetParams().MinReorganizationAge());
-    bool fGreaterThanMaxReorg = (chainActive.Height() - (nHeight - 1)) >= nMaxReorgDepth;
+    // Nember: measure the depth from where the new block's chain leaves the active chain,
+    // not from its parent. Measured from the parent, an attacker who hands over each block
+    // of a private chain as soon as it is mined stays under the limit with every block and
+    // later takes over with a reorg deeper than the limit. For a parent on the active chain
+    // both are the same.
+    const CBlockIndex* pindexFork = chainActive.FindFork(pindexPrev);
+    bool fGreaterThanMaxReorg = pindexFork && (chainActive.Height() - pindexFork->nHeight) >= nMaxReorgDepth;
     if (fGreaterThanMaxReorg && g_connman) {
         int nCurrentNodeCount = g_connman->GetNodeCount(CConnman::CONNECTIONS_ALL);
         bool bIsCurrentChainCaughtUp = (GetTime() - chainActive.Tip()->nTime) <= nMinReorgAge;

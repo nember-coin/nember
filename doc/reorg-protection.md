@@ -2,16 +2,18 @@ Deep reorganisation protection
 ==============================
 
 Nember keeps Ravencoin's protection against deep chain reorganisations, the
-kind a 51% attacker needs to spend the same coins twice. Nothing in it was
-changed; this page says exactly what it does, what it does not do, and what
-the tests showed.
+kind a 51% attacker needs to spend the same coins twice. One gap in it was
+closed in v4.8.7 (the depth is measured from the fork point, see below); this
+page says exactly what it does, what it does not do, and what the tests
+showed.
 
 The rule
 --------
 
-A node refuses a block whose parent is 60 or more blocks below the node's own
-tip (`bad-fork-prior-to-maxreorgdepth`, `ContextualCheckBlockHeader()` in
-`src/validation.cpp`), but only when **both** are true:
+A node refuses a block whose chain leaves the node's active chain 60 or more
+blocks below the node's own tip (`bad-fork-prior-to-maxreorgdepth`,
+`ContextualCheckBlockHeader()` in `src/validation.cpp`), but only when
+**both** are true:
 
 - the node has at least 4 connections (`-minreorgpeers`, the attacker's
   connection counts too);
@@ -23,6 +25,14 @@ tip (`bad-fork-prior-to-maxreorgdepth`, `ContextualCheckBlockHeader()` in
 | `-maxreorg` | 60 | 60 blocks, about one hour |
 | `-minreorgpeers` | 4 | |
 | `-minreorgage` | 43200 | 12 hours, in seconds |
+
+Until v4.8.6 the depth was measured from the new block's parent instead of
+from the fork point. An attacker who handed over each block of a private
+chain as soon as it was mined, one block behind the public chain, stayed
+under the limit with every block and could later take over with a deeper
+reorganisation. Since v4.8.7 such blocks are refused once the fork is 60
+blocks deep (`test/functional/feature_reorg_trickle.py`; `doc/CHANGES.md`
+entry 14).
 
 This is a rule of each node, not of block validity: blocks stay valid, and
 each node owner can change the settings. A refused chain is not stored, so a

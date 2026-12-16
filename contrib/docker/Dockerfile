@@ -22,7 +22,9 @@ ARG GID=100
 # ca-certificates: TLS for any outbound lookups; tini: proper signal handling
 # so the node shuts down cleanly and flushes its database on `docker stop`;
 # python3: the optional solo pool and block explorer (standard library only).
+# apt-get upgrade: Debian security fixes released after the base image was built.
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates tini python3 \
  && rm -rf /var/lib/apt/lists/*
 

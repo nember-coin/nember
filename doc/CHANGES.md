@@ -16,6 +16,32 @@ Base
 Entries
 -------
 
+### 14. Reorganisation depth measured from the fork point (v4.8.7, 2026-12)
+
+- **What:** the deep-reorganisation rule (`-maxreorg`, 60 blocks,
+  `ContextualCheckBlockHeader()` in `src/validation.cpp`) measures the depth
+  from the block where the new block's chain leaves the node's active chain
+  (`chainActive.FindFork()`), instead of from the new block's parent.
+- **Why:** measured from the parent, an attacker with more hash power could
+  keep a private chain one block behind the public one and hand each block to
+  nodes as soon as it was mined. Every single block then stayed under the
+  limit, and once the private chain had more work the nodes switched to it
+  with a reorganisation far deeper than 60 blocks. The rule came from
+  Ravencoin with this gap (found in the code review of 2026-12-16).
+- **Consensus impact:** none for block validity. This is a rule of each node
+  (`doc/reorg-protection.md`). For a block whose parent is on the active chain
+  the result is exactly as before. A node now also refuses blocks of a side
+  chain that leaves the active chain 60 or more blocks below the tip, under the
+  same conditions as before (at least 4 connections, tip less than 12 hours
+  old). Nodes with and without this change agree on the chain unless such an
+  attack happens.
+- **Testing:** new `test/functional/feature_reorg_trickle.py` (victim with
+  `-maxreorg=10`, attacker hands over its chain block by block, one behind,
+  then overtakes 13 blocks after the fork): fails on 4.8.6 (the victim
+  switches chains), passes with this change; a 3-block reorganisation is still
+  accepted. `feature_maxreorgdepth.py` and `feature_reorg_attack.py` give the
+  same results as before.
+
 ### 13. Checkpoint and minimum chain work at block 10000 (v4.8.6, 2026-12)
 
 - **What:** mainnet checkpoint at block 10000

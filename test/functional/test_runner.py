@@ -100,6 +100,7 @@ BASE_SCRIPTS= [
     'feature_maxreorgdepth.py 4 --height=60 --tip_age=43400 --should_reorg=1',  # Reorg (not caught up)
     'feature_maxreorgdepth.py 4 --height=59 --tip_age=0 --should_reorg=1',      # Reorg (<60)
     'feature_reorg_attack.py',                                                  # Nember: attack and splits, 8 nodes
+    'feature_reorg_trickle.py',                                                 # Nember: reorg depth from the fork point
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 15s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',

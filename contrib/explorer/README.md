@@ -62,6 +62,16 @@ timestampindex=1
 Turning them on for an existing chain needs one restart with `-reindex`.
 Without them, blocks and the supply check still work.
 
+The node's RPC queue is shared with a solo pool on the same node, so the
+explorer keeps its load bounded: at most three node calls at a time (a page
+that waits more than 20 s for one answers 503 "busy"); one `gettxoutsetinfo`
+per new block; a block is read from the node once and its page lists the
+first 500 transactions (`/api/block` lists all txids). An address page shows
+the balance from the unspent outputs and the latest 50 transactions, read in
+block ranges of at most 20,000 transactions (by the index's counts), newest
+first, at most 200 ranges per lookup; it never loads an address's whole
+history at once.
+
 Run
 ---
 

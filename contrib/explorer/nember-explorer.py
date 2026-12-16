@@ -100,11 +100,30 @@ def fmt(favils):
 # --------------------------------------------------------------------------
 # Node RPC
 
+class NodeBusy(Exception):
+    """All RPC slots stayed taken: the page answers 503 instead of queueing more work on the node."""
+
+
 class NodeRPC:
+    # The node's RPC work queue is shared with the solo pool (block templates,
+    # share checks, submitblock). The explorer uses at most this many calls at a
+    # time, however many visitors there are.
+    SLOTS = 3
+    WAIT = 20   # seconds a request waits for a slot
+
     def __init__(self, url, cookie_file, user, password):
         self.url, self.cookie_file, self.user, self.password = url, cookie_file, user, password
+        self.slots = threading.BoundedSemaphore(self.SLOTS)
 
     def __call__(self, method, *params):
+        if not self.slots.acquire(timeout=self.WAIT):
+            raise NodeBusy("the node is busy, try again in a moment")
+        try:
+            return self.call(method, *params)
+        finally:
+            self.slots.release()
+
+    def call(self, method, *params):
         if self.user:
             cred = "%s:%s" % (self.user, self.password)
         else:
@@ -161,6 +180,7 @@ class Index:
             CREATE INDEX IF NOT EXISTS blocks_payee ON blocks(payee);
         """)
         self.supply_cache = None
+        self.supply_lock = threading.Lock()   # one gettxoutsetinfo at a time (it reads the whole UTXO set)
         self.hashrate_cache = {}
 
     def query(self, sql, args=()):
@@ -189,6 +209,12 @@ class Index:
             print("reorg: %d block(s) replaced above height %d" % (depth, h), flush=True)
         for height in range(h + 1, tip + 1):
             block = self.rpc("getblock", self.rpc("getblockhash", height), 2)
+            if height > 0:
+                prev = self.query("SELECT hash FROM blocks WHERE height=?", (height - 1,))
+                if prev and prev[0][0] != block.get("previousblockhash"):
+                    # The best chain changed while catching up: stop here, the next
+                    # round walks back to where the stored rows still match.
+                    break
             tag, payee, value = coinbase_info(block)
             with self.lock:
                 self.db.execute("INSERT OR REPLACE INTO blocks VALUES (?,?,?,?,?,?,?,?)",
@@ -201,8 +227,16 @@ class Index:
 
     def supply(self):
         best = self.rpc("getbestblockhash")
-        if self.supply_cache and self.supply_cache["bestblock"] == best:
-            return self.supply_cache
+        cached = self.supply_cache
+        if cached and cached["bestblock"] == best:
+            return cached
+        with self.supply_lock:
+            cached = self.supply_cache
+            if cached and cached["bestblock"] == best:
+                return cached   # another request refreshed it meanwhile
+            return self.refresh_supply()
+
+    def refresh_supply(self):
         info = self.rpc("gettxoutsetinfo")
         height = info["height"]
         actual = to_favils(info["total_amount"])
@@ -274,6 +308,8 @@ class Index:
         """Blocks per UTC day for the last `days` days, with the average time between them and the
         node's hashrate estimate over that day's blocks."""
         start = (int(time.time()) // 86400 - days + 1) * 86400
+        for key in [k for k in self.hashrate_cache if k[0] < start // 86400]:
+            del self.hashrate_cache[key]
         rows = self.query("SELECT time / 86400, COUNT(*), MIN(time), MAX(time), MAX(height) FROM blocks "
                           "WHERE height>0 AND time>=? GROUP BY time / 86400 ORDER BY time / 86400", (start,))
         out = []
@@ -539,7 +575,13 @@ def parse_iso(text):
 ADDRESS_RE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{26,35}")
 # Address page: transactions are read from the node in block ranges, so an
 # address with millions of transactions cannot exhaust the node's memory.
-ADDRESS_WINDOW = 200   # blocks per getaddresstxids call
+ADDRESS_WINDOW = 200   # blocks per getaddresstxids call where the index has no transaction counts yet
+ADDRESS_WINDOW_TXS = 20000   # at most this many transactions (all addresses) in one call's block range
+ADDRESS_WINDOW_MAX = 20000   # and at most this many blocks
+ADDRESS_MAX_CALLS = 200      # getaddresstxids calls per lookup; older history is then not searched
+BLOCK_TXS_SHOWN = 500        # transactions listed on a block page
+BLOCK_CACHE = 16             # block summaries kept
+NUMBER_RE = re.compile(r"[0-9]{1,10}")
 ADDRESS_LATEST = 50    # transactions shown
 ADDRESS_CACHE = 256    # address lookups kept until the next block
 
@@ -615,6 +657,8 @@ class Explorer:
         self.peer_cache = None
         self.addr_lock = threading.Lock()
         self.addr_cache = collections.OrderedDict()  # (address, tip height) -> address_info()
+        self.block_lock = threading.Lock()
+        self.block_cache = collections.OrderedDict()  # block hash -> block_summary()
 
     def supply_box(self):
         s = self.index.supply()
@@ -881,14 +925,39 @@ class Explorer:
             if rows else "<div class=ok>None seen.</div>"
         return page("Reorganisations", body, self.chain, "/reorgs")
 
-    def get_block(self, ident):
-        if ident.isdigit():
-            ident = self.rpc("getblockhash", int(ident))
-        return self.rpc("getblock", ident, 2)
+    def block_hash(self, ident):
+        if NUMBER_RE.fullmatch(ident):
+            return self.rpc("getblockhash", int(ident))
+        return ident
+
+    def block_summary(self, block_hash):
+        """What the block page and /api/block show, kept for the last BLOCK_CACHE blocks.
+        A full getblock of a big block is tens of MB of JSON, so it is read once,
+        not on every visit. Confirmations and the next block come from the header."""
+        with self.block_lock:
+            if block_hash in self.block_cache:
+                self.block_cache.move_to_end(block_hash)
+                return self.block_cache[block_hash]
+            b = self.rpc("getblock", block_hash, 2)
+            tag, payee, value = coinbase_info(b)
+            rows = []
+            for t in b["tx"][:BLOCK_TXS_SHOWN]:
+                rows.append((t["txid"], "coinbase" in t["vin"][0], len(t["vin"]), len(t["vout"]),
+                             sum(to_favils(o["value"]) for o in t["vout"])))
+            info = {"height": b["height"], "hash": b["hash"], "time": b["time"], "difficulty": b["difficulty"],
+                    "size": b["size"], "tag": tag, "payee": payee, "value": value,
+                    "txids": [t["txid"] for t in b["tx"]], "rows": rows}
+            self.block_cache[block_hash] = info
+            while len(self.block_cache) > BLOCK_CACHE:
+                self.block_cache.popitem(last=False)
+            return info
 
     def block(self, ident):
-        b = self.get_block(ident)
-        tag, payee, value = coinbase_info(b)
+        block_hash = self.block_hash(ident)
+        b = dict(self.rpc("getblockheader", block_hash))     # confirmations and next block change
+        s = self.block_summary(block_hash)
+        tag, payee, value = s["tag"], s["payee"], s["value"]
+        b.update(size=s["size"])
         rows = [["Height", b["height"]], ["Hash", "<span class=mono>%s</span>" % esc(b["hash"])],
                 ["Time", "%s (%s)" % (utc(b["time"]), ago(b["time"]))],
                 ["Confirmations", b["confirmations"]], ["Difficulty", "%.6g" % float(b["difficulty"])],
@@ -905,16 +974,17 @@ class Explorer:
             pager.append("<a class=btn href=/block/%d>Block %d →</a>" % (b["height"] + 1, b["height"] + 1))
         body = ("<p class=eyebrow>Block</p><h1>Block %d</h1><div class=pager>%s</div>" % (b["height"], "".join(pager))
                 + kv(rows))
-        body += ("<section class=sec><div class=sh><h2>Transactions (%d)</h2></div>" % len(b["tx"]) +
-                 self.tx_list(b["tx"]) + "</section>")
+        ntx = len(s["txids"])
+        more = ("<p class=tip>The first %d of %d transactions are shown; all txids: "
+                "<a href=/api/block/%s>/api/block/%s</a>.</p>" % (BLOCK_TXS_SHOWN, ntx, esc(b["hash"]), esc(b["hash"]))
+                if ntx > BLOCK_TXS_SHOWN else "")
+        body += ("<section class=sec><div class=sh><h2>Transactions (%d)</h2></div>" % ntx +
+                 self.tx_list(s["rows"]) + more + "</section>")
         return page("Block %d" % b["height"], body, self.chain, "/")
 
-    def tx_list(self, txs):
-        rows = []
-        for t in txs:
-            out = sum(to_favils(o["value"]) for o in t["vout"])
-            rows.append([link("tx", t["txid"]), "coinbase" if "coinbase" in t["vin"][0] else len(t["vin"]),
-                         len(t["vout"]), fmt(out)])
+    def tx_list(self, summary_rows):
+        rows = [[link("tx", txid), "coinbase" if coinbase else nin, nout, fmt(out)]
+                for txid, coinbase, nin, nout, out in summary_rows]
         return table(["Transaction", "Inputs", "Outputs", "Output total (NEMB)"], rows, num=(3,), wide=True)
 
     def tx(self, txid):
@@ -949,8 +1019,11 @@ class Explorer:
         with millions of transactions that takes gigabytes and can get the node
         killed for lack of memory. So the balance comes from the address's
         unspent outputs, and the transactions from block ranges of
-        ADDRESS_WINDOW blocks, newest first, until ADDRESS_LATEST are found.
-        One lookup runs at a time and the answer is kept until the next block.
+        block ranges, newest first, until ADDRESS_LATEST are found. A range holds
+        at most ADDRESS_WINDOW_TXS transactions by the index's counts (a few
+        spam blocks, or thousands of quiet ones), and at most ADDRESS_MAX_CALLS
+        ranges are read. One lookup runs at a time and the answer is kept until
+        the next block.
         Raises RuntimeError when the node has no address index.
         """
         tip = self.rpc("getblockcount")
@@ -960,18 +1033,39 @@ class Explorer:
                 self.addr_cache.move_to_end(key)
                 return self.addr_cache[key]
             utxos = self.rpc("getaddressutxos", {"addresses": [addr]})
-            txids, end = [], tip
-            while end >= 1 and len(txids) < ADDRESS_LATEST:
-                start = max(1, end - ADDRESS_WINDOW + 1)
+            txids, end, calls = [], tip, 0
+            while end >= 1 and len(txids) < ADDRESS_LATEST and calls < ADDRESS_MAX_CALLS:
+                start = self.window_start(end)
                 found = self.rpc("getaddresstxids", {"addresses": [addr], "start": start, "end": end})
                 txids.extend(reversed(found))  # the node lists them oldest first
                 end = start - 1
+                calls += 1
             info = {"balance": sum(u["satoshis"] for u in utxos), "unspent": len(utxos),
                     "txids": txids[:ADDRESS_LATEST], "more": len(txids) > ADDRESS_LATEST or end >= 1}
             self.addr_cache[key] = info
             while len(self.addr_cache) > ADDRESS_CACHE:
                 self.addr_cache.popitem(last=False)
             return info
+
+    def window_start(self, end):
+        """Lowest height of a block range ending at `end` that holds at most
+        ADDRESS_WINDOW_TXS transactions (at least one block)."""
+        lowest = max(1, end - ADDRESS_WINDOW_MAX + 1)
+        total, start, expected = 0, end, end
+        while expected >= lowest:
+            # in steps of 1000 rows, so a range of a few big blocks reads only a few rows
+            rows = self.index.query("SELECT height, ntx FROM blocks WHERE height<=? AND height>=? "
+                                    "ORDER BY height DESC LIMIT 1000", (expected, lowest))
+            if not rows or rows[0][0] != expected:
+                if expected == end:
+                    return max(1, end - ADDRESS_WINDOW + 1)     # index not there yet: fixed range
+                return start
+            for height, ntx in rows:
+                if height != expected or (total + ntx > ADDRESS_WINDOW_TXS and height != end):
+                    return start
+                total += ntx
+                start, expected = height, height - 1
+        return start
 
     def address(self, addr):
         v = self.rpc("validateaddress", addr)
@@ -1034,7 +1128,7 @@ class Explorer:
 
     def search(self, q):
         q = q.strip()
-        if q.isdigit():
+        if NUMBER_RE.fullmatch(q):
             return "/block/" + q
         if re.fullmatch(r"[0-9a-fA-F]{64}", q):
             try:
@@ -1056,10 +1150,9 @@ class Explorer:
         if what == "network":
             return self.network_data()
         if what == "block":
-            b = self.get_block(arg)
-            tag, payee, value = coinbase_info(b)
-            return {"height": b["height"], "hash": b["hash"], "time": b["time"], "tx": [t["txid"] for t in b["tx"]],
-                    "coinbase_tag": tag, "payee": payee, "paid_to_miner": fmt(value)}
+            s = self.block_summary(self.block_hash(arg))
+            return {"height": s["height"], "hash": s["hash"], "time": s["time"], "tx": s["txids"],
+                    "coinbase_tag": s["tag"], "payee": s["payee"], "paid_to_miner": fmt(s["value"])}
         if what == "mined":
             return self.mined(arg)
         if what == "pool":
@@ -1073,7 +1166,7 @@ class Explorer:
         if what == "status":
             return self.status()
         if what == "recent":
-            n = min(max(int(arg) if arg.isdigit() else 10, 1), 50)
+            n = min(max(int(arg) if NUMBER_RE.fullmatch(arg) else 10, 1), 50)
             return [{"height": r[0], "hash": r[1], "time": r[2], "coinbase_tag": r[3], "payee": r[4]}
                     for r in self.index.query("SELECT height, hash, time, tag, payee FROM blocks "
                                               "ORDER BY height DESC LIMIT ?", (n,))]
@@ -1171,6 +1264,8 @@ def make_handler(ex, cors_origin=None, static_files=None):
                     if r:
                         return self.send(200, r)
                 return self.send(404, page("Not found", "<h1>Not found</h1>", ex.chain))
+            except NodeBusy as e:
+                return self.send(503, page("Busy", "<h1>Busy</h1><p>%s</p>" % esc(e), ex.chain))
             except RuntimeError as e:
                 return self.send(404, page("Not found", "<h1>Not found</h1><p>%s</p>" % esc(e), ex.chain))
             except Exception as e:  # node down, timeouts

@@ -16,6 +16,25 @@ Base
 Entries
 -------
 
+### 15. Checkpoint and minimum chain work at block 20000 (v4.8.7, 2026-12)
+
+- **What:** mainnet checkpoint at block 20000
+  (`00000000034542ddbc7402edf930fdd3038ac0bafccdfeac25ae7ac2b0db299a`),
+  `nMinimumChainWork` set to the chain work at that block
+  (`0x2d9122c6cf3e4`), `defaultAssumeValid` set to that block, and
+  `chainTxData` updated (2 792 487 transactions up to that block, 0.0224
+  transactions per second over the 2880 blocks before it). The values were
+  read from five nodes on three machines that synced the chain independently,
+  and agree. The checkpoints at blocks 5000 and 10000 stay.
+- **Why:** the usual step before each release, as in entry 13.
+- **Consensus impact:** nodes refuse any chain that does not contain block
+  20000 with the hash above. Block 20000 was more than 1100 blocks deep when
+  it was chosen, far below the 60-block reorganisation limit, so the real
+  chain is not affected. Nodes with and without this change stay on the same
+  chain.
+- **Testing:** a node with this change syncs mainnet from an empty data
+  directory to the tip; functional tests as in the pull request.
+
 ### 14. Reorganisation depth measured from the fork point (v4.8.7, 2026-12)
 
 - **What:** the deep-reorganisation rule (`-maxreorg`, 60 blocks,

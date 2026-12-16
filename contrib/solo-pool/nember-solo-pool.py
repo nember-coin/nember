@@ -360,8 +360,9 @@ class Miner:
         self.jobs = {}
         self.job_counter = 0
         # Nonces already sent, per header hash: jobs with the same template share
-        # a header hash, so a duplicate is caught across them too.
-        self.nonces = collections.defaultdict(set)
+        # a header hash, so a duplicate is caught across them too. The value is the
+        # mix hash of an accepted share, or "" while it is checked or was refused.
+        self.nonces = collections.defaultdict(dict)
         self.failed_logins = 0
         self.unflushed_invalid = 0           # counted into the stats with the first accepted share
         self.unflushed_stale = 0
@@ -771,8 +772,15 @@ class Pool:
             return self.stale(miner, [21, "stale job (block %d already found)" % job.template.height, None])
         seen = miner.nonces[job.header_hash]
         if nonce in seen:
+            # A miner that gets the same work again with a new share target (vardiff)
+            # starts its search over and finds the same solutions. An accepted share
+            # sent again is answered as accepted, so the miner shows no reject, but it
+            # is not counted again. Anything else (another mix, a refused or unchecked
+            # nonce) is a bad duplicate.
+            if seen[nonce] and seen[nonce] == mix.lower():
+                return True, None
             return self.bad(miner, [22, "duplicate share", None])
-        seen.add(nonce)
+        seen[nonce] = ""
 
         r = None
         async with self.check_slots:
@@ -785,13 +793,14 @@ class Pool:
                     log("getkawpowhash failed: %s" % e)
                     await asyncio.sleep(0.5)
         if r is None:
-            seen.discard(nonce)     # not checked: the miner may send it again
+            seen.pop(nonce, None)   # not checked: the miner may send it again
             return False, [20, "pool could not check the share", None]
         if r.get("result") != "true":
             return self.bad(miner, [23, "wrong mix hash", None])
         if r.get("meets_target") != "true":
             return self.bad(miner, [23, "low difficulty share", None])
 
+        seen[nonce] = mix.lower()
         now = time.time()
         miner.shares += 1
         miner.window_shares += 1

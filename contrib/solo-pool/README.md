@@ -87,8 +87,11 @@ yes, another address or worker is refused (open a new connection for it).
 Five failed logins close the connection. Address checks are cached and at
 most two run at a time, so logins cannot crowd out block templates and
 `submitblock` in the node's RPC queue. A found block is sent to the node up
-to three times if the node cannot take the call. A share is a duplicate if
-the same nonce was sent for the same work, even under another job id.
+to three times if the node cannot take the call. The same nonce for the same
+work, even under another job id, is counted once: a miner that gets the same
+work again with a new share target starts over and finds the same solutions,
+so an accepted share sent again is answered as accepted without being counted;
+the same nonce with another mix hash is refused as a duplicate.
 
 Messages longer than 4 KB close the connection. Stale shares (work from
 before the last block) are normal and never count against a miner.

@@ -11,7 +11,9 @@ EmberPow block. This test therefore checks:
 
 1. Stratum: invalid address refused; each miner and each connection gets its
    own work; shares are checked with getkawpowhash (EmberPow, works on any
-   chain); wrong mix hash, duplicate share and stale job are refused.
+   chain); wrong mix hash and stale job are refused; an accepted share sent
+   again is answered as accepted but counted once, the same nonce with another
+   mix hash is refused as duplicate.
 2. Block contents: the pool's block for an address is checked by the node in
    getblocktemplate "proposal" mode (BIP23: everything except proof of work,
    so the header is given in regtest's X16R layout). The coinbase must pay
@@ -263,10 +265,12 @@ class SoloPoolTest(RavenTestFramework):
         with open(self.stats_file) as f:
             assert_equal(json.load(f)["miners"], [])
 
-        self.log.info("A valid share is accepted once, then refused as duplicate")
+        self.log.info("A valid share sent again is answered as accepted, another mix hash is a duplicate")
         nonce, mix = share(node, job_a, 0)
         assert_equal(a.submit(job_a, nonce, mix)["result"], True)
-        assert_equal(a.submit(job_a, nonce, mix)["error"][0], 22)
+        assert_equal(a.submit(job_a, nonce, mix)["result"], True)     # not counted again (test_stats)
+        assert_equal(a.submit(job_a, nonce, mix.upper())["result"], True)
+        assert_equal(a.submit(job_a, nonce, "22" * 32)["error"][0], 22)
 
         self.log.info("Wrong mix hash is refused")
         nonce, mix = share(node, job_b, 1000)
@@ -353,7 +357,7 @@ class SoloPoolTest(RavenTestFramework):
                 with open(self.stats_file) as f:
                     stats = json.load(f)
                 by_addr = {m["address"]: m for m in stats["miners"]}
-                if by_addr.get(self.addr_a, {}).get("shares", 0) >= 2:
+                if by_addr.get(self.addr_a, {}).get("shares", 0) >= 3:
                     break
             except (OSError, ValueError):
                 pass
@@ -364,7 +368,8 @@ class SoloPoolTest(RavenTestFramework):
         assert_equal(stats["coinbase_tag"], TEST_TAG)
         assert stats["started"] <= stats["updated"]
         assert_equal(sorted(by_addr[self.addr_a]["workers"]), ["rig1", "rig2"])
-        assert by_addr[self.addr_a]["invalid_shares"] >= 1      # the duplicate
+        assert_equal(by_addr[self.addr_a]["shares"], 3)          # a share sent again is counted once
+        assert by_addr[self.addr_a]["invalid_shares"] >= 1      # the duplicate with another mix hash
         assert by_addr[self.addr_b]["invalid_shares"] >= 1      # the wrong mix hash
         assert by_addr[self.addr_a]["stale_shares"] >= 1        # work from before the new block
         assert by_addr[self.addr_b]["stale_shares"] >= 1        # another miner's job id

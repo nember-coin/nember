@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import struct
 import sys
 import time
@@ -185,6 +186,25 @@ def merkle_root(txids):
     return level[0]
 
 
+def merkle_branch(txids):
+    """Sibling hashes on the path from the coinbase (position 0) to the root.
+    txids: the other transactions in serialized order. Computed once per template."""
+    branch, level = [], [None] + list(txids)
+    while len(level) > 1:
+        if len(level) % 2:
+            level.append(level[-1])
+        branch.append(level[1])
+        level = [None] + [sha256d(level[i] + level[i + 1]) for i in range(2, len(level), 2)]
+    return branch
+
+
+def merkle_root_from_branch(coinbase_txid, branch):
+    h = coinbase_txid
+    for sibling in branch:
+        h = sha256d(h + sibling)
+    return h
+
+
 def build_coinbase(height, extranonce, payout_script, value, witness_commitment):
     """Returns (txid, serialized transaction with witness when needed)."""
     script_sig = script_int(height) + push_data(extranonce) + push_data(COINBASE_TAG)
@@ -210,6 +230,21 @@ def kawpow_header(version, prev_hash, merkle, ntime, bits, height):
     """The 80 bytes the node hashes in CBlockHeader::GetKAWPOWHeaderHash (CKAWPOWInput)."""
     return (struct.pack("<i", version) + prev_hash + merkle +
             struct.pack("<III", ntime, bits, height))
+
+
+def keepalive(sock):
+    """TCP keepalive: a miner whose network went away without closing the connection
+    (sleep, Wi-Fi change, new IP) is noticed in about two minutes, so its dead
+    connections do not use up the per-IP limit until the idle timeout."""
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, value in (("TCP_KEEPIDLE", 60), ("TCP_KEEPINTVL", 20), ("TCP_KEEPCNT", 3)):
+            if hasattr(socket, name):
+                sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
+    except OSError:
+        pass
 
 
 def log(msg):
@@ -272,6 +307,7 @@ class Template:
         txs = tpl.get("transactions", [])
         self.txids = [hex_to_uint256(t["txid"]) for t in txs]
         self.txdata = [bytes.fromhex(t["data"]) for t in txs]
+        self.branch = merkle_branch(self.txids)
         self.epoch = int(tpl.get("pprpcepoch", self.height // KAWPOW_EPOCH_LENGTH))
         self.seed = seed_hash(self.epoch)
         self.key = tpl.get("longpollid") or (tpl["previousblockhash"] + str(len(txs)))
@@ -285,11 +321,10 @@ class Job:
         self.share_target = max(share_target, template.target)
         txid, self.coinbase = build_coinbase(template.height, extranonce, payout_script,
                                              template.value, template.witness_commitment)
-        self.merkle = merkle_root([txid] + template.txids)
+        self.merkle = merkle_root_from_branch(txid, template.branch)
         header = kawpow_header(template.version, template.prev_hash, self.merkle,
                                template.ntime, template.bits, template.height)
         self.header_hash = uint256_to_hex(sha256d(header))
-        self.nonces = set()
 
     def block(self, nonce: int, mix_hex: str) -> bytes:
         t = self.template
@@ -324,6 +359,12 @@ class Miner:
         self.script = None
         self.jobs = {}
         self.job_counter = 0
+        # Nonces already sent, per header hash: jobs with the same template share
+        # a header hash, so a duplicate is caught across them too.
+        self.nonces = collections.defaultdict(set)
+        self.failed_logins = 0
+        self.unflushed_invalid = 0           # counted into the stats with the first accepted share
+        self.unflushed_stale = 0
         self.shares = 0
         self.bad_shares = 0
         self.stale_shares = 0
@@ -344,6 +385,8 @@ class AddressStats:
     """Per payout address: what the stats file shows. No IP addresses are kept."""
 
     WINDOW = 600    # seconds for the hashrate estimate
+    MAX_WORKERS = 64
+    FORGET = 7 * 86400    # an address without blocks and without shares for this long is dropped
 
     def __init__(self):
         self.workers = set()
@@ -354,7 +397,9 @@ class AddressStats:
         self.last_share = 0.0
         self.recent = collections.deque()   # (time, hashes) of accepted shares
 
-    def add_share(self, hashes, now):
+    def add_share(self, hashes, now, worker):
+        if len(self.workers) < self.MAX_WORKERS:
+            self.workers.add(worker)
         self.shares += 1
         self.last_share = now
         self.recent.append((now, hashes))
@@ -374,12 +419,17 @@ class Pool:
         self.args = args
         self.template = None
         self.miners = set()
+        self.open_connections = 0            # every socket, logged in or not
         self.conns_per_ip = collections.Counter()
         self.banned = {}                     # ip -> unban time
         self.next_extranonce = int.from_bytes(os.urandom(4), "little")
         self.refresh_now = asyncio.Event()
         self.check_slots = asyncio.Semaphore(args.max_checks)
-        self.stats = collections.defaultdict(AddressStats)
+        self.address_slots = asyncio.Semaphore(2)
+        self.address_cache = collections.OrderedDict()   # address -> scriptPubKey hex or None
+        # An address appears here only with its first accepted share, so logins
+        # alone cannot grow the stats file.
+        self.stats = {}
         self.blocks = collections.deque(maxlen=50)
         self.started = time.time()
         self.chain = ""
@@ -428,6 +478,9 @@ class Pool:
                 if m.window_shares == 0 and now - m.window_start >= quiet))
             for ip in [ip for ip, until in self.banned.items() if until < now]:
                 del self.banned[ip]
+            for address in [a for a, st in self.stats.items()
+                            if not st.blocks and st.last_share < now - AddressStats.FORGET]:
+                del self.stats[address]
             if self.args.stats_file:
                 self.write_stats(now)
             if now - last_summary >= 300:
@@ -502,6 +555,9 @@ class Pool:
         miner.jobs[job.id] = job
         for old in [j for j in miner.jobs if int(j, 16) <= miner.job_counter - 10]:
             del miner.jobs[old]
+        live = {j.header_hash for j in miner.jobs.values()}
+        for h in [h for h in miner.nonces if h not in live]:
+            del miner.nonces[h]
         target = "0x%064x" % job.share_target
         await self.send(miner, {"id": None, "method": "mining.set_target", "params": [target]})
         await self.send(miner, {"id": None, "method": "mining.notify",
@@ -522,20 +578,23 @@ class Pool:
         if self.banned.get(ip, 0) > time.time():
             writer.close()
             return
-        if len(self.miners) >= self.args.max_connections or self.conns_per_ip[ip] >= self.args.max_per_ip:
+        if self.open_connections >= self.args.max_connections or self.conns_per_ip[ip] >= self.args.max_per_ip:
             log("refused connection from %s: connection limit" % ip)
             writer.close()
             return
+        self.open_connections += 1
         self.conns_per_ip[ip] += 1
+        keepalive(writer.get_extra_info("socket"))
         extranonce = struct.pack("<I", self.next_extranonce & 0xffffffff)
         self.next_extranonce += 1
         miner = Miner(writer, ip, extranonce, self.args.share_hashes)
         log("miner connected from %s:%s" % peer[:2])
+        login_deadline = time.time() + self.args.auth_timeout
         try:
             while True:
-                # Until it has logged in, a connection gets auth_timeout seconds per line;
-                # after that idle_timeout (vardiff keeps a working miner sending shares).
-                timeout = self.args.idle_timeout if miner.script else self.args.auth_timeout
+                # Until it has logged in, a connection has auth_timeout seconds in total;
+                # after that idle_timeout per line (vardiff keeps a working miner sending shares).
+                timeout = self.args.idle_timeout if miner.script else max(0.0, login_deadline - time.time())
                 try:
                     line = await asyncio.wait_for(reader.readline(), timeout)
                 except asyncio.TimeoutError:
@@ -562,6 +621,9 @@ class Pool:
                 if not isinstance(msg, dict):
                     continue
                 await self.handle_message(miner, msg)
+                if miner.failed_logins >= 5:
+                    log("closing %s: %d failed logins" % (ip, miner.failed_logins))
+                    break
                 if miner.bad_shares >= self.args.ban_bad_shares and miner.bad_shares > miner.shares:
                     self.banned[ip] = time.time() + self.args.ban_seconds
                     log("banned %s for %d s: %d invalid shares" % (ip, self.args.ban_seconds, miner.bad_shares))
@@ -570,6 +632,7 @@ class Pool:
             pass
         finally:
             self.miners.discard(miner)
+            self.open_connections -= 1
             self.conns_per_ip[ip] -= 1
             if self.conns_per_ip[ip] <= 0:
                 del self.conns_per_ip[ip]
@@ -605,31 +668,58 @@ class Pool:
             reply["error"] = [20, "unknown method", None]
         await self.send(miner, reply)
 
+    async def payout_script(self, address):
+        """scriptPubKey hex for a valid address on this chain, None for an invalid one.
+        Raises when the node cannot be asked. Answers are cached and at most two
+        lookups run at a time, so logins cannot crowd out block templates and
+        submitblock in the node's RPC queue."""
+        if address in self.address_cache:
+            self.address_cache.move_to_end(address)
+            return self.address_cache[address]
+        async with self.address_slots:
+            info = await self.rpc.call("validateaddress", address)
+        script = info.get("scriptPubKey") if info.get("isvalid") else None
+        self.address_cache[address] = script or None
+        while len(self.address_cache) > 4096:
+            self.address_cache.popitem(last=False)
+        return script or None
+
     async def authorize(self, miner, params, reply):
         user = str(params[0]) if params else ""
         address, _, worker = user.partition(".")
-        info = {"isvalid": False}
+        worker = "".join(c for c in worker if c.isalnum() or c in "-_")[:32]
+        if miner.script:
+            # One login per connection: the same name again is fine, another one is not.
+            if address == miner.address and worker == miner.worker:
+                reply["result"] = True
+            else:
+                reply["result"] = False
+                reply["error"] = [20, "already logged in; open a new connection for another address or worker",
+                                  None]
+            await self.send(miner, reply)
+            return
+        script = None
         if 0 < len(address) <= 100 and address.isalnum():
             try:
-                info = await self.rpc.call("validateaddress", address)
+                script = await self.payout_script(address)
             except Exception as e:
                 log("validateaddress failed: %s" % e)
-        if not info.get("isvalid") or not info.get("scriptPubKey"):
+        if not script:
             reply["result"] = False
             reply["error"] = [24, "user name must be your Nember address (ADDRESS or ADDRESS.worker)", None]
             await self.send(miner, reply)
             miner.bad_shares += 1
+            miner.failed_logins += 1
             log("refused login %r: not a valid address on this chain" % user[:64])
             return
         miner.address = address
-        miner.worker = "".join(c for c in worker if c.isalnum() or c in "-_")[:32]
-        miner.script = bytes.fromhex(info["scriptPubKey"])
+        miner.worker = worker
+        miner.script = bytes.fromhex(script)
         reply["result"] = True
         await self.send(miner, reply)
         if miner.closed:
             return
         self.miners.add(miner)
-        self.stats[address].workers.add(miner.worker or "default")
         miner.window_start = time.time()
         log("miner authorized: %s (rewards go to %s)" % (miner.name, address))
         await self.send_job(miner, True)
@@ -643,8 +733,10 @@ class Pool:
 
     def bad(self, miner, error):
         miner.bad_shares += 1
-        if miner.address:
+        if miner.address in self.stats:
             self.stats[miner.address].invalid_shares += 1
+        else:
+            miner.unflushed_invalid += 1
         self.log_reject(miner, error)
         return False, error
 
@@ -652,8 +744,10 @@ class Pool:
         # Stale work is normal (a block was found meanwhile) and is not held against
         # the miner, but it is counted so a miner that only sends stale work shows up.
         miner.stale_shares += 1
-        if miner.address:
+        if miner.address in self.stats:
             self.stats[miner.address].stale_shares += 1
+        else:
+            miner.unflushed_stale += 1
         self.log_reject(miner, error)
         return False, error
 
@@ -675,17 +769,24 @@ class Pool:
             return self.stale(miner, [21, "stale job", None])
         if self.template and job.template.height < self.template.height:
             return self.stale(miner, [21, "stale job (block %d already found)" % job.template.height, None])
-        if nonce in job.nonces:
+        seen = miner.nonces[job.header_hash]
+        if nonce in seen:
             return self.bad(miner, [22, "duplicate share", None])
-        job.nonces.add(nonce)
+        seen.add(nonce)
 
+        r = None
         async with self.check_slots:
-            try:
-                r = await self.rpc.call("getkawpowhash", job.header_hash, mix, "%016x" % nonce,
-                                        job.template.height, "%064x" % job.share_target)
-            except Exception as e:
-                log("getkawpowhash failed: %s" % e)
-                return False, [20, "pool could not check the share", None]
+            for attempt in range(2):
+                try:
+                    r = await self.rpc.call("getkawpowhash", job.header_hash, mix, "%016x" % nonce,
+                                            job.template.height, "%064x" % job.share_target)
+                    break
+                except Exception as e:
+                    log("getkawpowhash failed: %s" % e)
+                    await asyncio.sleep(0.5)
+        if r is None:
+            seen.discard(nonce)     # not checked: the miner may send it again
+            return False, [20, "pool could not check the share", None]
         if r.get("result") != "true":
             return self.bad(miner, [23, "wrong mix hash", None])
         if r.get("meets_target") != "true":
@@ -694,7 +795,12 @@ class Pool:
         now = time.time()
         miner.shares += 1
         miner.window_shares += 1
-        self.stats[miner.address].add_share(MAX_TARGET / job.share_target, now)
+        st = self.stats.get(miner.address)
+        if st is None:
+            st = self.stats[miner.address] = AddressStats()
+            st.invalid_shares, st.stale_shares = miner.unflushed_invalid, miner.unflushed_stale
+        miner.unflushed_invalid = miner.unflushed_stale = 0
+        st.add_share(MAX_TARGET / job.share_target, now, miner.worker or "default")
         if int(r["digest"], 16) <= job.template.target:
             await self.submit_block(miner, job, nonce, mix, r["digest"])
         elapsed = now - miner.window_start
@@ -705,10 +811,27 @@ class Pool:
 
     async def submit_block(self, miner, job, nonce, mix, digest):
         height = job.template.height
-        try:
-            result = await self.rpc.call("submitblock", job.block(nonce, mix).hex())
-        except Exception as e:
-            result = str(e)
+        block = job.block(nonce, mix).hex()
+        # A busy node may refuse the call itself (RPC work queue full, timeout): try
+        # again, a found block is worth it. A "duplicate" after a failed try may be
+        # this block, accepted by the first try.
+        for attempt in range(1, 4):
+            try:
+                result = await self.rpc.call("submitblock", block)
+                break
+            except Exception as e:
+                result = str(e)
+                log("submitblock try %d for height %d failed: %s" % (attempt, height, e))
+                await asyncio.sleep(attempt)
+        if result == "duplicate" and attempt > 1:
+            try:
+                # The merkle root holds this miner's coinbase, so it tells our block apart.
+                best = await self.rpc.call("getblockhash", height)
+                header = await self.rpc.call("getblockheader", best)
+                if header.get("merkleroot") == uint256_to_hex(job.merkle):
+                    result = None
+            except Exception:
+                pass
         if result is None:
             self.stats[miner.address].blocks += 1
             self.blocks.appendleft({"height": height, "hash": digest, "address": miner.address,
@@ -784,9 +907,11 @@ def main():
     g.add_argument("--max-connections", type=int, default=1000, help="all miners together (default 1000)")
     g.add_argument("--max-per-ip", type=int, default=32, help="connections per IP address (default 32)")
     g.add_argument("--max-msgs-per-second", type=int, default=50, help="per connection (default 50)")
-    g.add_argument("--auth-timeout", type=float, default=30.0, help="seconds to log in (default 30)")
-    g.add_argument("--idle-timeout", type=float, default=900.0,
-                   help="close a logged-in connection that sends nothing for this many seconds (default 900)")
+    g.add_argument("--auth-timeout", type=float, default=30.0,
+                   help="seconds from connecting to logging in (default 30)")
+    g.add_argument("--idle-timeout", type=float, default=300.0,
+                   help="close a logged-in connection that sends nothing for this many seconds (default 300; "
+                        "vardiff asks a working miner for a share every few seconds)")
     g.add_argument("--send-timeout", type=float, default=30.0,
                    help="close a connection that does not read what the pool sends within this many seconds "
                         "(default 30)")

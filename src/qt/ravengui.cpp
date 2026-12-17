@@ -189,9 +189,7 @@ RavenGUI::RavenGUI(const PlatformStyle *_platformStyle, const NetworkStyle *netw
 
     loadFonts();
 
-#if !defined(Q_OS_MAC)
     this->setFont(QFont(FONT_BODY));
-#endif
 
     // Create actions for the toolbar, menu bar and tray/dock icon
     // Needs walletFrame to be initialized
@@ -330,9 +328,7 @@ void RavenGUI::createActions()
     QFont font = QFont();
     font.setPixelSize(15);
     font.setLetterSpacing(QFont::SpacingType::AbsoluteSpacing, 0);
-#if !defined(Q_OS_MAC)
     font.setFamily(FONT_BODY);
-#endif
     font.setWeight(QFont::Weight::Medium);
 
     QActionGroup *tabGroup = new QActionGroup(this);
@@ -648,15 +644,8 @@ void RavenGUI::createToolBars()
         manageAssetAction->setVisible(AreAssetsDeployed());
         restrictedAssetAction->setVisible(AreRestrictedAssetsDeployed());
 
-        QString openSansFontString = QString("font: 500 15px \"%1\";").arg(FONT_BODY);
-        QString normalString = "font: 500 15px \"Arial\";";
-        QString stringToUse = "";
-
-#if !defined(Q_OS_MAC)
-        stringToUse = openSansFontString;
-#else
-        stringToUse = normalString;
-#endif
+        // Nember: the same bundled font on every platform, macOS included.
+        QString stringToUse = QString("font: 500 15px \"%1\";").arg(FONT_BODY);
 
         /** RVN START */
         // Nember: rounded items; the selected one gets a soft background and
@@ -693,14 +682,12 @@ void RavenGUI::createToolBars()
         mainWalletWidget->setStyleSheet(mainWalletWidgetStyle);
 
         /** Create the shadow effects for the main wallet frame. Make it so it puts a shadow on the tool bar */
-#if !defined(Q_OS_MAC)
         QGraphicsDropShadowEffect *walletFrameShadow = new QGraphicsDropShadowEffect;
         walletFrameShadow->setBlurRadius(50);
         walletFrameShadow->setColor(COLOR_WALLETFRAME_SHADOW);
         walletFrameShadow->setXOffset(-8.0);
         walletFrameShadow->setYOffset(0);
         mainWalletWidget->setGraphicsEffect(walletFrameShadow);
-#endif
 
         QString widgetBackgroundSytleSheet = QString(".QWidget{background-color: %1}").arg(platformStyle->TopWidgetBackGroundColor().name());
 

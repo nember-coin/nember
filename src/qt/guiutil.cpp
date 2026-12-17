@@ -93,9 +93,7 @@ namespace GUIUtil {
 QFont getSubLabelFont()
 {
     QFont labelSubFont;
-#if !defined(Q_OS_MAC)
     labelSubFont.setFamily(FONT_BODY);
-#endif
     labelSubFont.setWeight(QFont::Weight::ExtraLight);
     labelSubFont.setLetterSpacing(QFont::SpacingType::AbsoluteSpacing, -0.2);
     labelSubFont.setPixelSize(14);
@@ -105,9 +103,7 @@ QFont getSubLabelFont()
 QFont getSubLabelFontBolded()
 {
     QFont labelSubFont;
-#if !defined(Q_OS_MAC)
     labelSubFont.setFamily(FONT_BODY);
-#endif
     labelSubFont.setWeight(QFont::Weight::Bold);
     labelSubFont.setLetterSpacing(QFont::SpacingType::AbsoluteSpacing, -0.2);
     labelSubFont.setPixelSize(14);
@@ -117,9 +113,7 @@ QFont getSubLabelFontBolded()
 QFont getTopLabelFontBolded()
 {
     QFont labelTopFont;
-#if !defined(Q_OS_MAC)
     labelTopFont.setFamily(FONT_HEADING);
-#endif
     labelTopFont.setWeight(QFont::Weight::Bold);
     labelTopFont.setLetterSpacing(QFont::SpacingType::AbsoluteSpacing, -0.2);
     labelTopFont.setPixelSize(18);
@@ -129,9 +123,7 @@ QFont getTopLabelFontBolded()
 QFont getTopLabelFont(int weight, int pxsize)
 {
     QFont labelTopFont;
-#if !defined(Q_OS_MAC)
     labelTopFont.setFamily(FONT_HEADING);
-#endif
     labelTopFont.setWeight(weight);
     labelTopFont.setLetterSpacing(QFont::SpacingType::AbsoluteSpacing, -0.2);
     labelTopFont.setPixelSize(pxsize);
@@ -141,9 +133,7 @@ QFont getTopLabelFont(int weight, int pxsize)
 QFont getTopLabelFont()
 {
     QFont labelTopFont;
-#if !defined(Q_OS_MAC)
     labelTopFont.setFamily(FONT_HEADING);
-#endif
     labelTopFont.setWeight(QFont::Weight::Light);
     labelTopFont.setLetterSpacing(QFont::SpacingType::AbsoluteSpacing, -0.2);
     labelTopFont.setPixelSize(18);
@@ -152,9 +142,6 @@ QFont getTopLabelFont()
 
 QGraphicsDropShadowEffect* getShadowEffect()
 {
-#if defined(Q_OS_MAC)
-    return nullptr;
-#endif
     QGraphicsDropShadowEffect *shadow = new QGraphicsDropShadowEffect;
     shadow->setBlurRadius(50);
     shadow->setColor(darkModeEnabled ? COLOR_SHADOW_DARK : COLOR_SHADOW_LIGHT);

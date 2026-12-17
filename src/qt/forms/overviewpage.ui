@@ -174,11 +174,14 @@
          </widget>
         </item>
         <item>
-         <layout class="QHBoxLayout" name="totalRow">
-          <property name="spacing">
-           <number>6</number>
+         <layout class="QGridLayout" name="amountsGrid">
+          <property name="horizontalSpacing">
+           <number>12</number>
           </property>
-          <item>
+          <property name="verticalSpacing">
+           <number>3</number>
+          </property>
+          <item row="0" column="0">
            <widget class="QLabel" name="labelTotalText">
             <property name="text">
              <string>Total</string>
@@ -188,7 +191,7 @@
             </property>
            </widget>
           </item>
-          <item>
+          <item row="0" column="1">
            <widget class="QLabel" name="labelTotal">
             <property name="text">
              <string>0.00000000 NEMB</string>
@@ -204,7 +207,59 @@
             </property>
            </widget>
           </item>
-          <item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelPendingText">
+          <property name="text">
+           <string>Pending</string>
+          </property>
+          <property name="nemberCaption" stdset="0">
+           <bool>true</bool>
+          </property>
+         </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QLabel" name="labelUnconfirmed">
+          <property name="text">
+           <string>0.00000000 NEMB</string>
+          </property>
+          <property name="toolTip">
+           <string>Total of transactions that have yet to be confirmed, and do not yet count toward the spendable balance</string>
+          </property>
+          <property name="cursor">
+           <cursorShape>IBeamCursor</cursorShape>
+          </property>
+          <property name="textInteractionFlags">
+           <set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
+          </property>
+         </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="labelImmatureText">
+          <property name="text">
+           <string>Immature</string>
+          </property>
+          <property name="nemberCaption" stdset="0">
+           <bool>true</bool>
+          </property>
+         </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QLabel" name="labelImmature">
+          <property name="text">
+           <string>0.00000000 NEMB</string>
+          </property>
+          <property name="toolTip">
+           <string>Mined balance that has not yet matured</string>
+          </property>
+          <property name="cursor">
+           <cursorShape>IBeamCursor</cursorShape>
+          </property>
+          <property name="textInteractionFlags">
+           <set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
+          </property>
+         </widget>
+          </item>
+          <item row="0" column="2">
            <spacer name="totalSpacer">
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
@@ -327,113 +382,6 @@
       </item>
      </layout>
     </widget>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="statsRow">
-     <property name="spacing">
-      <number>12</number>
-     </property>
-     <item>
-      <widget class="QFrame" name="pendingTile">
-       <property name="nemberTile" stdset="0">
-        <bool>true</bool>
-       </property>
-       <layout class="QVBoxLayout" name="pendingTileLayout">
-        <property name="spacing">
-         <number>4</number>
-        </property>
-        <property name="leftMargin">
-         <number>14</number>
-        </property>
-        <property name="topMargin">
-         <number>11</number>
-        </property>
-        <property name="rightMargin">
-         <number>14</number>
-        </property>
-        <property name="bottomMargin">
-         <number>12</number>
-        </property>
-        <item>
-         <widget class="QLabel" name="labelPendingText">
-          <property name="text">
-           <string>Pending</string>
-          </property>
-          <property name="nemberCaption" stdset="0">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="labelUnconfirmed">
-          <property name="text">
-           <string>0.00000000 NEMB</string>
-          </property>
-          <property name="toolTip">
-           <string>Total of transactions that have yet to be confirmed, and do not yet count toward the spendable balance</string>
-          </property>
-          <property name="cursor">
-           <cursorShape>IBeamCursor</cursorShape>
-          </property>
-          <property name="textInteractionFlags">
-           <set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
-     <item>
-      <widget class="QFrame" name="immatureTile">
-       <property name="nemberTile" stdset="0">
-        <bool>true</bool>
-       </property>
-       <layout class="QVBoxLayout" name="immatureTileLayout">
-        <property name="spacing">
-         <number>4</number>
-        </property>
-        <property name="leftMargin">
-         <number>14</number>
-        </property>
-        <property name="topMargin">
-         <number>11</number>
-        </property>
-        <property name="rightMargin">
-         <number>14</number>
-        </property>
-        <property name="bottomMargin">
-         <number>12</number>
-        </property>
-        <item>
-         <widget class="QLabel" name="labelImmatureText">
-          <property name="text">
-           <string>Immature</string>
-          </property>
-          <property name="nemberCaption" stdset="0">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="labelImmature">
-          <property name="text">
-           <string>0.00000000 NEMB</string>
-          </property>
-          <property name="toolTip">
-           <string>Mined balance that has not yet matured</string>
-          </property>
-          <property name="cursor">
-           <cursorShape>IBeamCursor</cursorShape>
-          </property>
-          <property name="textInteractionFlags">
-           <set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </item>
-    </layout>
    </item>
    <item>
     <widget class="QFrame" name="frame_2">

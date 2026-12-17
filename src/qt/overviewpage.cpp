@@ -469,11 +469,10 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     const QString mono = "Consolas, \"DejaVu Sans Mono\", monospace";
 #endif
     setStyleSheet(QString(
-        "#frame, #frame_2, #chartFrame, #assetFrame, QFrame[nemberTile=\"true\"] { background-color: %1; border: 1px solid %2; border-radius: 12px; }"
+        "#frame, #frame_2, #chartFrame, #assetFrame { background-color: %1; border: 1px solid %2; border-radius: 12px; }"
         "QLabel[nemberCaption=\"true\"] { color: %4; font-family: Inter; font-size: 12px; background: transparent; border: none; }"
         "#labelBalance { color: %3; font-family: %5; font-size: 34px; }"
-        "#labelTotal { color: %4; font-family: %5; font-size: 13px; }"
-        "#labelUnconfirmed, #labelImmature { color: %3; font-family: %5; font-size: 16px; }"
+        "#labelTotal, #labelUnconfirmed, #labelImmature { color: %3; font-family: %5; font-size: 13px; }"
         "#netList { background: transparent; border: none; border-left: 1px solid %2; }"
         "QLabel[nemberNetValue=\"true\"] { color: %3; font-family: %5; font-size: 13px; background: transparent; border: none; }"
         "#labelNetStatus { color: %4; font-size: 12px; background: transparent; border: none; }"
@@ -677,7 +676,8 @@ void OverviewPage::setBalance(const CAmount& balance, const CAmount& unconfirmed
     bool showWatchOnlyImmature = watchImmatureBalance != 0;
 
     // for symmetry reasons also show immature label when the watch-only one is shown
-    ui->immatureTile->setVisible(showImmature || showWatchOnlyImmature);
+    ui->labelImmatureText->setVisible(showImmature || showWatchOnlyImmature);
+    ui->labelImmature->setVisible(showImmature || showWatchOnlyImmature);
     ui->labelWatchImmature->setVisible(showWatchOnlyImmature); // show watch-only immature balance
 }
 

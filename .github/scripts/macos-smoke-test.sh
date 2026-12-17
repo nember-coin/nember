@@ -83,11 +83,16 @@ test "$CONF" -ge 1
 step "Nember-Qt on regtest: the app starts and answers RPC"
 QT="$WORK/regtest-qt"
 mkdir -p "$QT"
-"$BIN/Nember-Qt" -regtest -datadir="$QT" -server -listen=0 -min > "$WORK/qt.log" 2>&1 &
+# -bip44=0: a new 12-word wallet opens a modal dialog that waits for a click.
+"$BIN/Nember-Qt" -regtest -datadir="$QT" -server -listen=0 -bip44=0 > "$WORK/qt.log" 2>&1 &
 QTPID=$!
 QREG="-regtest -datadir=$QT"
 # shellcheck disable=SC2086
-if ! wait_rpc 120 $QREG; then cat "$WORK/qt.log"; exit 1; fi
+if ! wait_rpc 120 $QREG; then cat "$WORK/qt.log"; tail -40 "$QT/regtest/debug.log" || true; exit 1; fi
+# A picture of the main window for people to look at (not checked).
+mkdir -p "$REL/../screenshots"
+sleep 5
+screencapture -x "$REL/../screenshots/nember-qt-$(uname -m).png" || echo "no screenshot"
 # shellcheck disable=SC2086
 "$CLI" $QREG getnetworkinfo | grep '"subversion"'
 # shellcheck disable=SC2086

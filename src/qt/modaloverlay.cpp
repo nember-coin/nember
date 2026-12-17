@@ -11,6 +11,9 @@
 
 #include "chainparams.h"
 
+#include <QColor>
+#include <QGraphicsDropShadowEffect>
+#include <QPixmap>
 #include <QResizeEvent>
 #include <QPropertyAnimation>
 #include <QString>
@@ -33,6 +36,19 @@ userClosed(false)
     blockProcessTime.clear();
     setVisible(false);
     ui->versionLabel->setText(QString::fromStdString(FormatFullVersion()));
+
+    // Nember: the B1 coin in the header, sharp on high-DPI screens.
+    const qreal dpr = devicePixelRatioF();
+    QPixmap coin = QPixmap(":/icons/about").scaled(QSize(56, 56) * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    coin.setDevicePixelRatio(dpr);
+    ui->coinIcon->setPixmap(coin);
+
+    // Nember: a soft ember glow around the card.
+    QGraphicsDropShadowEffect *glow = new QGraphicsDropShadowEffect(ui->contentWidget);
+    glow->setBlurRadius(60);
+    glow->setOffset(0, 10);
+    glow->setColor(QColor(255, 106, 43, 70));
+    ui->contentWidget->setGraphicsEffect(glow);
 }
 
 ModalOverlay::~ModalOverlay()
@@ -121,7 +137,7 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
     }
 
     // show the last block date
-    ui->newestBlockDate->setText(blockDate.toString());
+    ui->newestBlockDate->setText(GUIUtil::dateTimeStr(blockDate));
 
     // show the percentage done according to nVerificationProgress
     ui->percentageProgress->setText(QString::number(nVerificationProgress*100, 'f', 2)+"%");
@@ -139,7 +155,9 @@ void ModalOverlay::tipUpdate(int count, const QDateTime& blockDate, double nVeri
     // show remaining number of blocks
     if (estimateNumHeadersLeft < HEADER_HEIGHT_DELTA_SYNC && hasBestHeader) {
         ui->numberOfBlocksLeft->setText(QString::number(bestHeaderHeight - count));
+        ui->blockCountLabel->setText(tr("block %1 of %2").arg(count).arg(bestHeaderHeight));
     } else {
+        ui->blockCountLabel->clear();
         ui->numberOfBlocksLeft->setText(tr("Unknown. Syncing Headers (%1)...").arg(bestHeaderHeight));
         ui->expectedTimeLeft->setText(tr("Unknown..."));
     }

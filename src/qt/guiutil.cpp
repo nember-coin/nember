@@ -243,6 +243,20 @@ QString dateTimeStr(qint64 nTime)
     return dateTimeStr(QDateTime::fromTime_t((qint32)nTime));
 }
 
+QFont nemberMonoFont(int pxsize)
+{
+#if defined(Q_OS_MAC)
+    QFont font("Menlo");
+#elif defined(Q_OS_WIN)
+    QFont font("Consolas");
+#else
+    QFont font("DejaVu Sans Mono");
+#endif
+    font.setStyleHint(QFont::Monospace);
+    font.setPixelSize(pxsize);
+    return font;
+}
+
 QFont fixedPitchFont()
 {
 #if QT_VERSION >= 0x50200

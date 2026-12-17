@@ -20,10 +20,13 @@
 #include "walletmodel.h"
 #include "chainparams.h"
 #include "assetrecord.h"
+#include "transactionrecord.h"
 
 #include <QAbstractItemDelegate>
 #include <QFrame>
 #include <QGridLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QLabel>
 #include <QDateTime>
 #include <QPainter>
@@ -34,8 +37,9 @@
 
 #include <algorithm>
 
-#define DECORATION_SIZE 54
-#define NUM_ITEMS 8
+#define DECORATION_SIZE 44
+#define NUM_ITEMS 6
+#define BLOCK_CHART_SIZE 30
 
 #include <QDebug>
 #include <QTimer>
@@ -62,102 +66,85 @@ public:
     inline void paint(QPainter *painter, const QStyleOptionViewItem &option,
                       const QModelIndex &index ) const
     {
+        // Nember: one row per transaction, columns lined up like a table:
+        // icon, kind (Mined / Received / Sent), address and time, amount.
         painter->save();
-
-        QIcon icon = qvariant_cast<QIcon>(index.data(TransactionTableModel::RawDecorationRole));
-        QRect mainRect = option.rect;
-        QRect decorationRect(mainRect.topLeft(), QSize(DECORATION_SIZE, DECORATION_SIZE));
-        int xspace = DECORATION_SIZE + 8;
-        int ypad = 6;
-        int halfheight = (mainRect.height() - 2*ypad)/2;
-        QRect amountRect(mainRect.left() + xspace, mainRect.top()+ypad, mainRect.width() - xspace, halfheight);
-        QRect addressRect(mainRect.left() + xspace, mainRect.top()+ypad+halfheight, mainRect.width() - xspace, halfheight);
-
-        QDateTime date = index.data(TransactionTableModel::DateRole).toDateTime();
-        QString address = index.data(Qt::DisplayRole).toString();
-        qint64 amount = index.data(TransactionTableModel::AmountRole).toLongLong();
-
-        // Nember: icon on a rounded tile (amber tint for incoming, neutral
-        // for outgoing) and a thin separator under each row.
-        const QColor incomingColor = darkModeEnabled ? COLOR_LIGHT_ORANGE : QColor("#b5600c");
         painter->setRenderHint(QPainter::Antialiasing, true);
-        QColor tile = amount > 0 ? incomingColor : platformStyle->TextColor();
-        tile.setAlpha(darkModeEnabled ? 34 : 26);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(tile);
-        painter->drawRoundedRect(decorationRect.adjusted(8, 8, -8, -8), 10, 10);
-        QColor separator = platformStyle->TextColor();
-        separator.setAlpha(darkModeEnabled ? 28 : 20);
-        painter->setPen(separator);
-        painter->drawLine(mainRect.left() + xspace, mainRect.bottom(), mainRect.right(), mainRect.bottom());
-        painter->setBrush(Qt::NoBrush);
 
-        icon = platformStyle->SingleColorIcon(icon, amount > 0 ? incomingColor
-                                                   : (darkModeEnabled ? COLOR_TOOLBAR_NOT_SELECTED_TEXT : COLOR_LABELS));
-        icon.paint(painter, decorationRect.adjusted(17, 17, -17, -17));
-        bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
-        QVariant value = index.data(Qt::ForegroundRole);
-        QColor foreground = platformStyle->TextColor();
-        if(value.canConvert<QBrush>())
-        {
-            QBrush brush = qvariant_cast<QBrush>(value);
-            foreground = brush.color();
+        const QRect row = option.rect;
+        const QColor text = platformStyle->TextColor();
+        const QColor caption = darkModeEnabled ? QColor("#8a867f") : COLOR_LABELS;
+        const QColor ember = darkModeEnabled ? COLOR_LIGHT_ORANGE : QColor("#b5600c");
+
+        const int type = index.data(TransactionTableModel::TypeRole).toInt();
+        const bool mined = type == TransactionRecord::Generated;
+        const bool confirmed = index.data(TransactionTableModel::ConfirmedRole).toBool();
+        const qint64 amount = index.data(TransactionTableModel::AmountRole).toLongLong();
+        const QDateTime date = index.data(TransactionTableModel::DateRole).toDateTime();
+        QString address = index.data(Qt::DisplayRole).toString();
+
+        QString kind;
+        switch (type) {
+        case TransactionRecord::Generated: kind = tr("Mined"); break;
+        case TransactionRecord::RecvWithAddress:
+        case TransactionRecord::RecvFromOther: kind = tr("Received"); break;
+        case TransactionRecord::SendToAddress:
+        case TransactionRecord::SendToOther: kind = tr("Sent"); break;
+        case TransactionRecord::SendToSelf: kind = tr("To yourself"); break;
+        default: kind = amount >= 0 ? tr("Received") : tr("Sent"); break;
         }
 
-        QString amountText = index.data(TransactionTableModel::FormattedAmountRole).toString();
-        if(!confirmed)
-        {
-            amountText = QString("[") + amountText + QString("]");
+        // Mined coins glow, incoming is plain text, outgoing is muted.
+        QColor accent = mined ? ember : (amount >= 0 ? text : caption);
+        if (!confirmed) accent = COLOR_UNCONFIRMED;
+
+        // Thin line between rows (not above the first one).
+        if (index.row() > 0) {
+            QColor sep = text;
+            sep.setAlpha(darkModeEnabled ? 22 : 30);
+            painter->setPen(sep);
+            painter->drawLine(row.left(), row.top(), row.right(), row.top());
         }
 
-        painter->setFont(GUIUtil::getSubLabelFont());
-        // Concatenate the strings if needed before painting
-        #ifndef QTversionPreFiveEleven
-    		GUIUtil::concatenate(painter, address, painter->fontMetrics().horizontalAdvance(amountText), addressRect.left(), addressRect.right());
-		#else
-    		GUIUtil::concatenate(painter, address, painter->fontMetrics().width(amountText), addressRect.left(), addressRect.right());
-		#endif
-        painter->setPen(foreground);
-        QRect boundingRect;
-        painter->drawText(addressRect, Qt::AlignLeft|Qt::AlignVCenter, address, &boundingRect);
+        const int iconSize = 18;
+        QIcon icon = qvariant_cast<QIcon>(index.data(TransactionTableModel::RawDecorationRole));
+        icon = platformStyle->SingleColorIcon(icon, accent);
+        icon.paint(painter, QRect(row.left() + 2, row.center().y() - iconSize / 2, iconSize, iconSize));
 
-        if (index.data(TransactionTableModel::WatchonlyRole).toBool())
-        {
+        const int kindLeft = row.left() + 34;
+        const int kindWidth = 110;
+        const int amountWidth = 150;
+        const QRect kindRect(kindLeft, row.top(), kindWidth, row.height());
+        const QRect amountRect(row.right() - amountWidth, row.top(), amountWidth, row.height());
+        const QRect infoRect(kindLeft + kindWidth + 8, row.top(), amountRect.left() - kindLeft - kindWidth - 24, row.height());
+
+        QFont body = painter->font();
+#if !defined(Q_OS_MAC)
+        body.setFamily(FONT_BODY);
+#endif
+        body.setPixelSize(13);
+        painter->setFont(body);
+        painter->setPen(text);
+        painter->drawText(kindRect, Qt::AlignLeft | Qt::AlignVCenter, kind);
+
+        QFont small = body;
+        small.setPixelSize(12);
+        painter->setFont(small);
+        painter->setPen(caption);
+        QString info = address.isEmpty() ? GUIUtil::dateTimeStr(date) : address + QString(" ") + QChar(0x00B7) + QString(" ") + GUIUtil::dateTimeStr(date);
+        info = painter->fontMetrics().elidedText(info, Qt::ElideMiddle, infoRect.width());
+        painter->drawText(infoRect, Qt::AlignLeft | Qt::AlignVCenter, info);
+
+        if (index.data(TransactionTableModel::WatchonlyRole).toBool()) {
             QIcon iconWatchonly = qvariant_cast<QIcon>(index.data(TransactionTableModel::WatchonlyDecorationRole));
-            QRect watchonlyRect(boundingRect.right() + 5, mainRect.top()+ypad+halfheight, 16, halfheight);
-            iconWatchonly.paint(painter, watchonlyRect);
+            iconWatchonly.paint(painter, QRect(amountRect.left() - 20, row.center().y() - 8, 16, 16));
         }
 
-        // Nember: incoming in amber, outgoing in the text colour (the minus
-        // sign marks it), unconfirmed in grey.
-        if(!confirmed)
-        {
-            foreground = COLOR_UNCONFIRMED;
-        }
-        else if(amount > 0)
-        {
-            foreground = incomingColor;
-        }
-        else
-        {
-            foreground = platformStyle->TextColor();
-        }
-
-        painter->setPen(foreground);
-        painter->drawText(addressRect, Qt::AlignRight|Qt::AlignVCenter, amountText);
-
-        QString assetName = index.data(TransactionTableModel::AssetNameRole).toString();
-
-        // Concatenate the strings if needed before painting
-        #ifndef QTversionPreFiveEleven
-    		GUIUtil::concatenate(painter, assetName, painter->fontMetrics().horizontalAdvance(GUIUtil::dateTimeStr(date)), amountRect.left(), amountRect.right());
-    	#else
-    		GUIUtil::concatenate(painter, assetName, painter->fontMetrics().width(GUIUtil::dateTimeStr(date)), amountRect.left(), amountRect.right());
-    	#endif
-    	painter->drawText(amountRect, Qt::AlignRight|Qt::AlignVCenter, assetName);
-
-        painter->setPen(platformStyle->TextColor());
-        painter->drawText(amountRect, Qt::AlignLeft|Qt::AlignVCenter, GUIUtil::dateTimeStr(date));
+        QString amountText = RavenUnits::format(unit, amount, true, RavenUnits::separatorAlways);
+        if (!confirmed) amountText = QString("[") + amountText + QString("]");
+        painter->setFont(GUIUtil::nemberMonoFont(13));
+        painter->setPen(accent);
+        painter->drawText(amountRect, Qt::AlignRight | Qt::AlignVCenter, amountText);
 
         painter->restore();
     }
@@ -320,6 +307,93 @@ public:
     const PlatformStyle *platformStyle;
 
 };
+/** Nember: blend from amber (#f5a524) to ember orange (#ff6a2b), t in 0..1. */
+static QColor emberBlend(double t)
+{
+    const QColor a("#f5a524"), b("#ff6a2b");
+    return QColor(a.red() + (b.red() - a.red()) * t,
+                  a.green() + (b.green() - a.green()) * t,
+                  a.blue() + (b.blue() - a.blue()) * t);
+}
+
+/** Nember: cooling fins on the balance card, rising and warming from amber
+    to orange like the ribs of the logo. Decoration only. */
+class EmberFins : public QWidget
+{
+public:
+    explicit EmberFins(QWidget *parent) : QWidget(parent)
+    {
+        setFixedWidth(260);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const int fins = 10, gap = 6, right = 24, top = 14;
+        const double w = (width() - right - gap * (fins - 1)) / double(fins);
+        if (w < 2) return;
+        for (int i = 0; i < fins; ++i) {
+            const double t = i / double(fins - 1);
+            const int h = int((height() - top) * (0.22 + 0.72 * t));
+            QColor c = emberBlend(t);
+            c.setAlphaF(darkModeEnabled ? 0.18 + 0.37 * t : 0.22 + 0.45 * t);
+            p.fillRect(QRectF(i * (w + gap), height() - h, w, h), c);
+        }
+    }
+};
+
+/** Nember: time between the last blocks as a row of fins. Older blocks are
+    grey, the newest ten glow; the dashed line is the 60 s target. */
+class BlockTimeChart : public QWidget
+{
+public:
+    explicit BlockTimeChart(QWidget *parent) : QWidget(parent)
+    {
+        setMinimumHeight(52);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+    void setTimes(const std::vector<int> &secs)
+    {
+        times = secs;
+        update();
+    }
+
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, false);
+        const int n = std::max<int>(times.size(), 1);
+        const int gap = 4;
+        const double w = (width() - gap * (n - 1)) / double(n);
+        const double scale = 180.0; // a 3-minute block reaches the top
+        const int base = height() - 1;
+        const QColor grey = darkModeEnabled ? QColor("#4a4d54") : QColor("#d3cec6");
+        const int glowing = 10;
+        for (int i = 0; i < (int)times.size(); ++i) {
+            const double v = std::min(1.0, std::max(0, times[i]) / scale);
+            const int h = std::max(2, int(v * (height() - 2)));
+            const int fromEnd = times.size() - 1 - i;
+            QColor c = fromEnd < glowing ? emberBlend(1.0 - fromEnd / double(glowing - 1)) : grey;
+            p.fillRect(QRectF(i * (w + gap), base - h + 1, w, h), c);
+        }
+        // 60-second target line.
+        QPen pen(darkModeEnabled ? QColor("#8a867f") : COLOR_LABELS);
+        pen.setStyle(Qt::DashLine);
+        p.setPen(pen);
+        const int y = base - int(60.0 / scale * (height() - 2));
+        p.drawLine(0, y, width(), y);
+    }
+
+private:
+    std::vector<int> times;
+};
+
 #include "overviewpage.moc"
 #include "ravengui.h"
 #include <QFontDatabase>
@@ -350,7 +424,7 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     // Recent transactions
     ui->listTransactions->setItemDelegate(txdelegate);
     ui->listTransactions->setIconSize(QSize(DECORATION_SIZE, DECORATION_SIZE));
-    ui->listTransactions->setMinimumHeight(NUM_ITEMS * (DECORATION_SIZE + 2));
+    ui->listTransactions->setMinimumHeight(3 * (DECORATION_SIZE + 2)); // grows with the window
     ui->listTransactions->setAttribute(Qt::WA_MacShowFocusRect, false);
 
     /** Create the list of assets */
@@ -378,63 +452,46 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     connect(ui->labelAssetStatus, SIGNAL(clicked()), this, SLOT(handleOutOfSyncWarningClicks()));
     connect(ui->labelTransactionsStatus, SIGNAL(clicked()), this, SLOT(handleOutOfSyncWarningClicks()));
 
-    /** Set the overview page background colors, and the frames colors and padding */
-    // Nember: rounded cards with a thin border (selected by object name so
-    // the Line separators inside keep their own look).
-    const QString cardBorder = darkModeEnabled ? COLOR_LIGHT_BLUE_DARK.name() : COLOR_SHADOW_LIGHT.name();
-    const QString cardStyle = "#%1 {background-color: %2; border: 1px solid %3; border-radius: 16px; %4}";
-    ui->assetFrame->setStyleSheet(cardStyle.arg("assetFrame", platformStyle->WidgetBackGroundColor().name(), cardBorder, "padding: 10px 8px 4px 8px;"));
-    ui->frame->setStyleSheet(cardStyle.arg("frame", platformStyle->WidgetBackGroundColor().name(), cardBorder, "padding: 12px 14px 16px 14px;"));
-    ui->frame_2->setStyleSheet(cardStyle.arg("frame_2", platformStyle->WidgetBackGroundColor().name(), cardBorder, "padding: 12px 14px;"));
+    // Nember: one card style for the whole page, numbers in monospace, the
+    // balance large, ember orange only where it means something.
+    const bool dark = darkModeEnabled;
+    const QString card = dark ? "#1c1f24" : "#ffffff";
+    const QString border = dark ? "#2a2e35" : "#e2ddd5";
+    const QString strongBorder = dark ? "#3a3e46" : "#cfc9bf";
+    const QString text = dark ? "#f2efea" : "#14161a";
+    const QString caption = dark ? "#8a867f" : "#6e6a64";
+    const QString unitColor = dark ? "#f5a524" : "#b5600c";
+#if defined(Q_OS_MAC)
+    const QString mono = "Menlo";
+#else
+    const QString mono = "Consolas, \"DejaVu Sans Mono\", monospace";
+#endif
+    setStyleSheet(QString(
+        "#frame, #frame_2, #chartFrame, #assetFrame, QFrame[nemberTile=\"true\"] { background-color: %1; border: 1px solid %2; border-radius: 12px; }"
+        "QLabel[nemberCaption=\"true\"] { color: %5; font-family: Inter; font-size: 12px; background: transparent; border: none; }"
+        "#labelBalance { color: %4; font-family: %6; font-size: 34px; }"
+        "#labelTotal { color: %5; font-family: %6; font-size: 13px; }"
+        "#labelUnconfirmed, #labelImmature, #labelNetBlocks, #labelNetLastBlock { color: %4; font-family: %6; font-size: 16px; }"
+        "#labelWatchAvailable, #labelWatchPending, #labelWatchImmature, #labelWatchTotal { color: %5; font-family: %6; font-size: 12px; }"
+        "#recentTransactionsLabel { color: %4; font-family: \"Space Grotesk\"; font-size: 15px; }"
+        "QPushButton#overviewSendButton { background-color: #ff6a2b; border: 1px solid #ff6a2b; color: #14161a; border-radius: 8px; padding: 8px 24px; font-weight: 600; }"
+        "QPushButton#overviewSendButton:hover { background-color: #ff8148; border-color: #ff8148; }"
+        "QPushButton#overviewReceiveButton { background-color: transparent; border: 1px solid %3; color: %4; border-radius: 8px; padding: 8px 24px; }"
+        "QPushButton#overviewReceiveButton:hover { border-color: #ff6a2b; }"
+    ).arg(card, border, strongBorder, text, caption, mono));
+    balanceUnitColor = unitColor;
 
-    /** Create the shadow effects on the frames */
-    ui->assetFrame->setGraphicsEffect(GUIUtil::getShadowEffect());
-    ui->frame->setGraphicsEffect(GUIUtil::getShadowEffect());
-    ui->frame_2->setGraphicsEffect(GUIUtil::getShadowEffect());
+    ui->labelBalance->setTextFormat(Qt::RichText);
+    ui->pageLayout->setStretchFactor(ui->frame_2, 1);
 
-    /** Update the labels colors */
-    ui->assetBalanceLabel->setStyleSheet(STRING_LABEL_COLOR);
-    ui->rvnBalancesLabel->setStyleSheet(STRING_LABEL_COLOR);
-    ui->labelBalanceText->setStyleSheet(STRING_LABEL_COLOR);
-    ui->labelPendingText->setStyleSheet(STRING_LABEL_COLOR);
-    ui->labelImmatureText->setStyleSheet(STRING_LABEL_COLOR);
-    ui->labelTotalText->setStyleSheet(STRING_LABEL_COLOR);
-    ui->labelSpendable->setStyleSheet(STRING_LABEL_COLOR);
-    ui->labelWatchonly->setStyleSheet(STRING_LABEL_COLOR);
-    ui->recentTransactionsLabel->setStyleSheet(STRING_LABEL_COLOR);
+    // Cooling fins on the right of the balance card.
+    ui->heroLayout->setStretch(0, 1);
+    ui->heroLayout->addWidget(new EmberFins(ui->frame));
 
-    /** Update the labels font */
-    ui->rvnBalancesLabel->setFont(GUIUtil::getTopLabelFont());
-    ui->assetBalanceLabel->setFont(GUIUtil::getTopLabelFont());
-    ui->recentTransactionsLabel->setFont(GUIUtil::getTopLabelFont());
+    connect(ui->overviewSendButton, &QPushButton::clicked, this, &OverviewPage::sendCoinsClicked);
+    connect(ui->overviewReceiveButton, &QPushButton::clicked, this, &OverviewPage::receiveCoinsClicked);
 
-    /** Update the sub labels font */
-    ui->labelBalanceText->setFont(GUIUtil::getSubLabelFont());
-    ui->labelPendingText->setFont(GUIUtil::getSubLabelFont());
-    ui->labelImmatureText->setFont(GUIUtil::getSubLabelFont());
-    ui->labelSpendable->setFont(GUIUtil::getSubLabelFont());
-    ui->labelWatchonly->setFont(GUIUtil::getSubLabelFont());
-    ui->labelBalance->setFont(GUIUtil::getSubLabelFont());
-    ui->labelUnconfirmed->setFont(GUIUtil::getSubLabelFont());
-    ui->labelImmature->setFont(GUIUtil::getSubLabelFont());
-    ui->labelWatchAvailable->setFont(GUIUtil::getSubLabelFont());
-    ui->labelWatchPending->setFont(GUIUtil::getSubLabelFont());
-    ui->labelWatchImmature->setFont(GUIUtil::getSubLabelFont());
-    ui->labelTotalText->setFont(GUIUtil::getSubLabelFont());
-    ui->labelTotal->setFont(GUIUtil::getTopLabelFontBolded());
-    ui->labelWatchTotal->setFont(GUIUtil::getTopLabelFontBolded());
-
-    // Nember: card titles and balances in Space Grotesk, the total large.
-    ui->rvnBalancesLabel->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Medium, 18));
-    ui->assetBalanceLabel->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Medium, 18));
-    ui->recentTransactionsLabel->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Medium, 18));
-    ui->labelBalance->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Normal, 16));
-    ui->labelUnconfirmed->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Normal, 16));
-    ui->labelImmature->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Normal, 16));
-    ui->labelTotal->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Medium, 32));
-    ui->labelWatchTotal->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Medium, 20));
-
-    createNetworkCard(platformStyle, cardStyle.arg("networkFrame", platformStyle->WidgetBackGroundColor().name(), cardBorder, "padding: 12px 14px;"));
+    createNetworkCard();
 
     /** Create the search bar for assets */
     ui->assetSearch->setAttribute(Qt::WA_MacShowFocusRect, 0);
@@ -599,7 +656,15 @@ void OverviewPage::setBalance(const CAmount& balance, const CAmount& unconfirmed
     currentWatchOnlyBalance = watchOnlyBalance;
     currentWatchUnconfBalance = watchUnconfBalance;
     currentWatchImmatureBalance = watchImmatureBalance;
-    ui->labelBalance->setText(RavenUnits::formatWithUnit(unit, balance, false, RavenUnits::separatorAlways));
+    // Nember: big balance without trailing zeros (at least two decimals),
+    // the unit small in amber next to it. Exact value, only zeros removed.
+    QString big = RavenUnits::format(unit, balance, false, RavenUnits::separatorAlways);
+    const int dot = big.indexOf('.');
+    if (dot >= 0) {
+        while (big.endsWith('0') && big.length() - dot - 1 > 2) big.chop(1);
+    }
+    ui->labelBalance->setText(QString("%1<span style='font-size:16px; color:%2;'>&nbsp;%3</span>")
+                                  .arg(big.toHtmlEscaped(), balanceUnitColor, RavenUnits::name(unit)));
     ui->labelUnconfirmed->setText(RavenUnits::formatWithUnit(unit, unconfirmedBalance, false, RavenUnits::separatorAlways));
     ui->labelImmature->setText(RavenUnits::formatWithUnit(unit, immatureBalance, false, RavenUnits::separatorAlways));
     ui->labelTotal->setText(RavenUnits::formatWithUnit(unit, balance + unconfirmedBalance + immatureBalance, false, RavenUnits::separatorAlways));
@@ -614,15 +679,13 @@ void OverviewPage::setBalance(const CAmount& balance, const CAmount& unconfirmed
     bool showWatchOnlyImmature = watchImmatureBalance != 0;
 
     // for symmetry reasons also show immature label when the watch-only one is shown
-    ui->labelImmature->setVisible(showImmature || showWatchOnlyImmature);
-    ui->labelImmatureText->setVisible(showImmature || showWatchOnlyImmature);
+    ui->immatureTile->setVisible(showImmature || showWatchOnlyImmature);
     ui->labelWatchImmature->setVisible(showWatchOnlyImmature); // show watch-only immature balance
 }
 
 // show/hide watch-only labels
 void OverviewPage::updateWatchOnlyLabels(bool showWatchOnly)
 {
-    ui->labelSpendable->setVisible(showWatchOnly);      // show spendable label (only when watch-only is active)
     ui->labelWatchonly->setVisible(showWatchOnly);      // show watch-only label
     ui->lineWatchBalance->setVisible(showWatchOnly);    // show watch-only balance separator line
     ui->labelWatchAvailable->setVisible(showWatchOnly); // show watch-only available balance
@@ -647,65 +710,78 @@ void OverviewPage::setClientModel(ClientModel *model)
         connect(model, &ClientModel::numConnectionsChanged, this, &OverviewPage::updateNetworkConnections);
         updateNetworkBlocks(model->getNumBlocks(), model->getLastBlockDate(), 0, false);
         updateNetworkConnections(model->getNumConnections());
+        refreshBlockChart();
     }
 }
 
-void OverviewPage::createNetworkCard(const PlatformStyle *platformStyle, const QString &cardStyle)
+void OverviewPage::createNetworkCard()
 {
-    networkFrame = new QFrame(this);
-    networkFrame->setObjectName("networkFrame");
-    networkFrame->setStyleSheet(cardStyle);
-    networkFrame->setGraphicsEffect(GUIUtil::getShadowEffect());
-
-    QGridLayout *grid = new QGridLayout(networkFrame);
-    grid->setContentsMargins(14, 12, 14, 14);
-    grid->setHorizontalSpacing(12);
-    grid->setVerticalSpacing(10);
-
-    QLabel *title = new QLabel(tr("Network"), networkFrame);
-    title->setFont(GUIUtil::getTopLabelFont(QFont::Weight::Medium, 18));
-    title->setStyleSheet(STRING_LABEL_COLOR);
-    labelNetStatus = new QLabel(networkFrame);
-    labelNetStatus->setFont(GUIUtil::getSubLabelFont());
-    labelNetStatus->setStyleSheet(STRING_LABEL_COLOR);
-    labelNetStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    grid->addWidget(title, 0, 0);
-    grid->addWidget(labelNetStatus, 0, 1);
-
-    const QString valueStyle = QString(".QLabel{color: %1;}").arg(platformStyle->TextColor().name());
-    auto addRow = [&](int row, const QString &name, QLabel *&value) {
-        QLabel *nameLabel = new QLabel(name, networkFrame);
-        nameLabel->setFont(GUIUtil::getSubLabelFont());
-        nameLabel->setStyleSheet(STRING_LABEL_COLOR);
-        value = new QLabel(networkFrame);
-        value->setFont(GUIUtil::getSubLabelFont());
-        value->setStyleSheet(valueStyle);
-        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        grid->addWidget(nameLabel, row, 0);
-        grid->addWidget(value, row, 1);
+    // Two more tiles next to Pending and Immature: block height and age.
+    auto addTile = [&](const QString &name, QLabel *&value) {
+        QFrame *tile = new QFrame(this);
+        tile->setProperty("nemberTile", true);
+        QVBoxLayout *box = new QVBoxLayout(tile);
+        box->setContentsMargins(14, 11, 14, 12);
+        box->setSpacing(4);
+        QLabel *cap = new QLabel(name, tile);
+        cap->setProperty("nemberCaption", true);
+        value = new QLabel(tile);
+        value->setObjectName(name == tr("Block") ? "labelNetBlocks" : "labelNetLastBlock");
+        box->addWidget(cap);
+        box->addWidget(value);
+        ui->statsRow->addWidget(tile);
     };
-    addRow(1, tr("Network"), labelNetName);
-    addRow(2, tr("Block"), labelNetBlocks);
-    addRow(3, tr("Last block"), labelNetLastBlock);
-    addRow(4, tr("Connections"), labelNetPeers);
-    QLabel *labelAlgo = nullptr;
-    addRow(5, tr("Algorithm"), labelAlgo);
-    labelAlgo->setText("EmberPow");
+    addTile(tr("Block"), labelNetBlocks);
+    addTile(tr("Last block"), labelNetLastBlock);
+
+    // Card with the block-time fins and the network status.
+    networkFrame = new QFrame(this);
+    networkFrame->setObjectName("chartFrame");
+    QVBoxLayout *box = new QVBoxLayout(networkFrame);
+    box->setContentsMargins(18, 13, 18, 14);
+    box->setSpacing(10);
+
+    QHBoxLayout *head = new QHBoxLayout();
+    head->setSpacing(14);
+    QLabel *title = new QLabel(tr("Block times, last %1 blocks").arg(BLOCK_CHART_SIZE), networkFrame);
+    title->setProperty("nemberCaption", true);
+    labelNetStatus = new QLabel(networkFrame);
+    labelNetPeers = new QLabel(networkFrame);
+    labelNetName = new QLabel(networkFrame);
+    QLabel *algo = new QLabel(tr("EmberPow, 60 s target"), networkFrame);
+    for (QLabel *l : {labelNetStatus, labelNetPeers, labelNetName, algo})
+        l->setProperty("nemberCaption", true);
+    head->addWidget(title);
+    head->addStretch(1);
+    head->addWidget(labelNetStatus);
+    head->addWidget(labelNetPeers);
+    head->addWidget(labelNetName);
+    head->addWidget(algo);
+    box->addLayout(head);
+
+    blockChart = new BlockTimeChart(networkFrame);
+    blockChart->setToolTip(tr("Time between blocks. The dashed line is the 60-second target."));
+    box->addWidget(blockChart);
 
     const std::string networkId = GetParams().NetworkIDString();
     labelNetName->setText(networkId == CBaseChainParams::MAIN ? tr("Mainnet")
                           : networkId == CBaseChainParams::TESTNET ? tr("Testnet")
                           : QString::fromStdString(networkId));
 
-    // Below the balance card, above the (hidden) asset card.
-    ui->verticalLayout_2->insertSpacing(1, 16);
-    ui->verticalLayout_2->insertWidget(2, networkFrame);
+    // Between the tiles and the transactions.
+    ui->pageLayout->insertWidget(ui->pageLayout->indexOf(ui->frame_2), networkFrame);
 
     // Keep "x min ago" fresh between blocks.
     netAgeTimer = new QTimer(this);
     netAgeTimer->setInterval(30 * 1000);
     connect(netAgeTimer, &QTimer::timeout, this, &OverviewPage::refreshNetworkAge);
     netAgeTimer->start();
+
+    // Redraw the chart at most every two seconds (blocks arrive fast while syncing).
+    blockChartTimer = new QTimer(this);
+    blockChartTimer->setSingleShot(true);
+    blockChartTimer->setInterval(2000);
+    connect(blockChartTimer, &QTimer::timeout, this, &OverviewPage::refreshBlockChart);
 }
 
 void OverviewPage::updateNetworkBlocks(int count, const QDateTime& blockDate, double nVerificationProgress, bool header)
@@ -715,6 +791,7 @@ void OverviewPage::updateNetworkBlocks(int count, const QDateTime& blockDate, do
     labelNetBlocks->setText(QString::number(count));
     netLastBlockDate = blockDate;
     refreshNetworkAge();
+    if (blockChartTimer && !blockChartTimer->isActive()) blockChartTimer->start();
 }
 
 void OverviewPage::updateNetworkConnections(int count)
@@ -730,8 +807,29 @@ void OverviewPage::refreshNetworkAge()
     labelNetLastBlock->setText(secs < 60 ? tr("just now") : tr("%1 ago").arg(GUIUtil::formatNiceTimeOffset(secs)));
     // Same 90-minute rule the status bar uses for "up to date".
     const bool upToDate = secs < 90 * 60;
-    const QColor dot = upToDate ? (darkModeEnabled ? COLOR_LIGHT_ORANGE : QColor("#b5600c")) : COLOR_UNCONFIRMED;
-    labelNetStatus->setText(QString("<span style='color:%1'>&#9679;</span> %2").arg(dot.name(), upToDate ? tr("Up to date") : tr("Behind")));
+    const QColor dot = upToDate ? QColor("#5dca8a") : COLOR_UNCONFIRMED;
+    labelNetStatus->setText(QString("<span style='color:%1'>&#9679;</span> %2").arg(dot.name(), upToDate ? tr("Up to date") : tr("Syncing")));
+}
+
+void OverviewPage::refreshBlockChart()
+{
+    if (!blockChart) return;
+    std::vector<int> secs;
+    {
+        // Never block the window on the chain lock; try again shortly instead.
+        TRY_LOCK(cs_main, lockMain);
+        if (!lockMain) {
+            blockChartTimer->start();
+            return;
+        }
+        const CBlockIndex *index = chainActive.Tip();
+        while (index && index->pprev && (int)secs.size() < BLOCK_CHART_SIZE) {
+            secs.push_back(int(index->GetBlockTime() - index->pprev->GetBlockTime()));
+            index = index->pprev;
+        }
+    }
+    std::reverse(secs.begin(), secs.end()); // oldest first
+    blockChart->setTimes(secs);
 }
 
 void OverviewPage::setWalletModel(WalletModel *model)
@@ -821,9 +919,9 @@ void OverviewPage::showAssets()
         ui->assetBalanceLabel->hide();
         ui->labelAssetStatus->hide();
 
-        // This keeps the RVN balance grid from expanding and looking terrible when asset balance is hidden
-        ui->assetVerticalSpaceWidget->show();
-        ui->assetVerticalSpaceWidget2->show();
+        // Nember: no spacer; the transactions card takes the free space.
+        ui->assetVerticalSpaceWidget->hide();
+        ui->assetVerticalSpaceWidget2->hide();
     }
 }
 

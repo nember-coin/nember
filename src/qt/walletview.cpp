@@ -121,6 +121,10 @@ void WalletView::setRavenGUI(RavenGUI *gui)
         // Clicking on a transaction on the overview page simply sends you to transaction history page
         connect(overviewPage, SIGNAL(transactionClicked(QModelIndex)), gui, SLOT(gotoHistoryPage()));
 
+        // Nember: Send and Receive buttons on the overview balance card
+        connect(overviewPage, SIGNAL(sendCoinsClicked()), gui, SLOT(gotoSendCoinsPage()));
+        connect(overviewPage, SIGNAL(receiveCoinsClicked()), gui, SLOT(gotoReceiveCoinsPage()));
+
         // Clicking on a asset menu item Send
         connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), gui, SLOT(gotoAssetsPage()));
 

@@ -58,6 +58,9 @@ namespace GUIUtil
     // Return a monospace font
     QFont fixedPitchFont();
 
+    /** Nember: monospace font for amounts and block numbers (Consolas, Menlo, DejaVu Sans Mono). */
+    QFont nemberMonoFont(int pxsize);
+
     // Set up widgets for address and amounts
     void setupAddressWidget(QValidatedLineEdit *widget, QWidget *parent);
     void setupAmountWidget(QLineEdit *widget, QWidget *parent);

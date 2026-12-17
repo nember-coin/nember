@@ -23,6 +23,7 @@ class WalletModel;
 class AssetFilterProxy;
 
 class AssetViewDelegate;
+class BlockTimeChart;
 
 namespace Ui {
     class OverviewPage;
@@ -65,6 +66,9 @@ public Q_SLOTS:
     void assetIssueUniqueClicked(const QModelIndex &index);
     void assetReissueClicked(const QModelIndex &index);
     void outOfSyncWarningClicked();
+    /** Nember: the Send and Receive buttons on the balance card. */
+    void sendCoinsClicked();
+    void receiveCoinsClicked();
 
 private:
     Ui::OverviewPage *ui;
@@ -80,8 +84,13 @@ private:
     QLabel *labelNetStatus = nullptr;
     QDateTime netLastBlockDate;
     QTimer *netAgeTimer = nullptr;
-    void createNetworkCard(const PlatformStyle *platformStyle, const QString &cardStyle);
+    /** Nember: block times of the last blocks, drawn as glowing fins. */
+    BlockTimeChart *blockChart = nullptr;
+    QTimer *blockChartTimer = nullptr;
+    QString balanceUnitColor;
+    void createNetworkCard();
     void refreshNetworkAge();
+    void refreshBlockChart();
     WalletModel *walletModel;
     CAmount currentBalance;
     CAmount currentUnconfirmedBalance;

@@ -29,16 +29,16 @@
   <string>????</string>
 
   <key>CFBundleExecutable</key>
-  <string>Raven-Qt</string>
+  <string>Nember-Qt</string>
   
   <key>CFBundleName</key>
-  <string>Raven-Qt</string>
+  <string>Nember-Qt</string>
 
   <key>LSHasLocalizedDisplayName</key>
   <true/>
 
   <key>CFBundleIdentifier</key>
-  <string>org.ravenfoundation.Raven-Qt</string>
+  <string>org.nember.Nember-Qt</string>
 
   <key>CFBundleURLTypes</key>
   <array>
@@ -58,9 +58,9 @@
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>org.raven.paymentrequest</string>
+      <string>org.nember.paymentrequest</string>
       <key>UTTypeDescription</key>
-      <string>Raven payment request</string>
+      <string>Nember payment request</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
@@ -68,10 +68,10 @@
       <key>UTTypeTagSpecification</key>
       <dict>
         <key>public.mime-type</key>
-        <string>application/x-raven-payment-request</string>
+        <string>application/nember-paymentrequest</string>
         <key>public.filename-extension</key>
         <array>
-          <string>ravenpaymentrequest</string>
+          <string>nemberpaymentrequest</string>
         </array>
       </dict>
     </dict>
@@ -84,7 +84,7 @@
       <string>Editor</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>org.raven.paymentrequest</string>
+        <string>org.nember.paymentrequest</string>
       </array>
       <key>LSHandlerRank</key>
       <string>Owner</string>

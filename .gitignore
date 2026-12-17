@@ -86,6 +86,7 @@ src/qt/test/moc*.cpp
 Makefile
 raven-qt
 Raven-Qt.app
+Nember-Qt.app
 
 # Unit-tests
 Makefile.test

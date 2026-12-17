@@ -28,6 +28,8 @@ elif [[ ${OS} == "osx" ]]; then
     mkdir SDKs
     cd SDKs
     curl -O https://bitcoincore.org/depends-sources/sdks/Xcode-11.3.1-11C505-extracted-SDK-with-libcxx-headers.tar.gz
+    # Same SDK file as Bitcoin Core and Litecoin use; stop if it was changed.
+    echo "436df6dfc7073365d12f8ef6c1fdb060777c720602cc67c2dcf9a59d94290e38  Xcode-11.3.1-11C505-extracted-SDK-with-libcxx-headers.tar.gz" | sha256sum -c - || exit 1
     tar -zxf Xcode-11.3.1-11C505-extracted-SDK-with-libcxx-headers.tar.gz
     rm -rf Xcode-11.3.1-11C505-extracted-SDK-with-libcxx-headers.tar.gz
     cd ..

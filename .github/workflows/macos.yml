@@ -1,0 +1,137 @@
+name: macOS
+
+# Cross-builds the macOS app and DMG on Linux (the same depends/ build the
+# release uses) and then runs it on real Macs: an Intel runner and an Apple
+# silicon runner, where the Intel build runs through Rosetta 2.
+# See .github/scripts/macos-smoke-test.sh for what is checked.
+
+# Runs only when the macOS packaging changes, or when started by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos.yml'
+      - '.github/scripts/**'
+      - 'contrib/macdeploy/**'
+      - 'share/qt/Info.plist.in'
+      - 'src/qt/macnotificationhandler.mm'
+      - 'depends/hosts/darwin.mk'
+      - 'Makefile.am'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos.yml'
+      - '.github/scripts/**'
+      - 'contrib/macdeploy/**'
+      - 'share/qt/Info.plist.in'
+      - 'src/qt/macnotificationhandler.mm'
+      - 'depends/hosts/darwin.mk'
+      - 'Makefile.am'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    # Same Ubuntu 20.04 container as build.yml.
+    container: ubuntu:20.04
+    timeout-minutes: 300
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+
+    steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y git ca-certificates
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mark workspace as safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install build tools
+        run: .github/scripts/00-install-deps.sh osx
+
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            depends/built
+            depends/sources
+          key: depends-osx-${{ hashFiles('depends/packages/**', 'depends/patches/**', 'depends/hosts/**', 'depends/Makefile', 'depends/funcs.mk') }}
+
+      - name: Build dependencies
+        run: .github/scripts/02-copy-build-dependencies.sh osx "$GITHUB_WORKSPACE"
+
+      - name: Generate build files
+        run: ./autogen.sh
+
+      - name: Configure
+        run: .github/scripts/04-configure-build.sh osx "$GITHUB_WORKSPACE"
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Package
+        run: .github/scripts/06-package.sh osx "$GITHUB_WORKSPACE" "${GITHUB_BASE_REF:-$GITHUB_REF}"
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nember-osx
+          path: |
+            release/*-osx-unsigned.dmg*
+            release/*-osx64.tar.gz*
+          if-no-files-found: error
+          retention-days: 3
+
+  test:
+    name: test (${{ matrix.runner }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15-intel: Intel Mac. macos-15: Apple silicon (M1), Rosetta 2.
+        runner: [macos-15-intel, macos-15]
+
+    steps:
+      - name: Checkout test script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Download macOS build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nember-osx
+          path: release
+
+      - name: Install Rosetta 2
+        if: runner.arch == 'ARM64'
+        run: /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Smoke test
+        run: bash .github/scripts/macos-smoke-test.sh release
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-${{ matrix.runner }}
+          path: screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7

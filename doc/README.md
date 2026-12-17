@@ -68,28 +68,17 @@ The GUI wallet requires the QR Code encoding library and Google's data interchan
 
 `sudo yum install qrencode protobuf`
 
-### OS X
+### macOS
 
-1) Download Raven-Qt.dmg.
+1) Download `nember-<version>-osx-unsigned.dmg` and its `.sha256sum` file from the release page.
 
-2) Double click the DMG to mount it.
+2) Check the download in Terminal: `shasum -a 256 nember-<version>-osx-unsigned.dmg` must print the same hash as the `.sha256sum` file.
 
-3) Drag Raven Core icon to the Applications Folder
+3) Double click the DMG to mount it and drag the Nember icon to the Applications folder.
 
-![alt tag](https://i.imgur.com/GLhBFUV.png)
+4) The app is not notarized by Apple yet, so macOS blocks the first start. Open System Settings > Privacy & Security, scroll down to the message about the Nember app and click Open Anyway (on macOS 14 and older you can also right click the app and choose Open). After that it starts normally and begins synchronizing with the network.
 
-4) Open the Applications folder and Launch Raven Core. The client will begin synchronizing with the network.
-
-![alt tag](https://i.imgur.com/v3962qo.png)
-
-Note: You may get the follow error on first launch:
-```
-Dyld Error Message:
-  Library not loaded: @loader_path/libboost_system-mt.dylib
-  Referenced from: /Applications/Raven-Qt.app/Contents/Frameworks/libboost_thread-mt.dylib
-  Reason: image not found
-```
-To resolve, you will need to copy libboost_system.dylib to libboost_system-mt.dylib in the /Applications/Raven-Qt.app/Contents/Frameworks folder
+The build is for Intel Macs. On Apple silicon (M1 and later) macOS runs it through Rosetta 2, which it offers to install on first start.
 
 ### Windows
 

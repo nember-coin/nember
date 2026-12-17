@@ -474,7 +474,10 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
         "QLabel[nemberCaption=\"true\"] { color: %5; font-family: Inter; font-size: 12px; background: transparent; border: none; }"
         "#labelBalance { color: %4; font-family: %6; font-size: 34px; }"
         "#labelTotal { color: %5; font-family: %6; font-size: 13px; }"
-        "#labelUnconfirmed, #labelImmature, #labelNetBlocks, #labelNetLastBlock { color: %4; font-family: %6; font-size: 16px; }"
+        "#labelUnconfirmed, #labelImmature { color: %4; font-family: %6; font-size: 16px; }"
+        "#netList { background: transparent; border: none; border-left: 1px solid %2; }"
+        "QLabel[nemberNetValue=\"true\"] { color: %4; font-family: %6; font-size: 13px; background: transparent; border: none; }"
+        "#labelNetStatus { color: %5; font-size: 12px; background: transparent; border: none; }"
         "#labelWatchAvailable, #labelWatchPending, #labelWatchImmature, #labelWatchTotal { color: %5; font-family: %6; font-size: 12px; }"
         "#recentTransactionsLabel { color: %4; font-family: \"Space Grotesk\"; font-size: 15px; }"
         "QPushButton#overviewSendButton { background-color: #ff6a2b; border: 1px solid #ff6a2b; color: #14161a; border-radius: 8px; padding: 8px 24px; font-weight: 600; }"
@@ -719,25 +722,48 @@ void OverviewPage::setClientModel(ClientModel *model)
 
 void OverviewPage::createNetworkCard()
 {
-    // Two more tiles next to Pending and Immature: block height and age.
-    auto addTile = [&](const QString &name, QLabel *&value) {
-        QFrame *tile = new QFrame(this);
-        tile->setProperty("nemberTile", true);
-        QVBoxLayout *box = new QVBoxLayout(tile);
-        box->setContentsMargins(14, 11, 14, 12);
-        box->setSpacing(4);
-        QLabel *cap = new QLabel(name, tile);
-        cap->setProperty("nemberCaption", true);
-        value = new QLabel(tile);
-        value->setObjectName(name == tr("Block") ? "labelNetBlocks" : "labelNetLastBlock");
-        box->addWidget(cap);
-        box->addWidget(value);
-        ui->statsRow->addWidget(tile);
-    };
-    addTile(tr("Block"), labelNetBlocks);
-    addTile(tr("Last block"), labelNetLastBlock);
+    // Network facts as a short list on the balance card, between the
+    // balance and the fins (name on the left, value on the right).
+    QFrame *netList = new QFrame(ui->frame);
+    netList->setObjectName("netList");
+    netList->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    QGridLayout *grid = new QGridLayout(netList);
+    grid->setContentsMargins(22, 0, 24, 0);
+    grid->setHorizontalSpacing(28);
+    grid->setVerticalSpacing(6);
 
-    // Card with the block-time fins and the network status.
+    QLabel *netTitle = new QLabel(tr("Status"), netList);
+    netTitle->setProperty("nemberCaption", true);
+    labelNetStatus = new QLabel(netList);
+    labelNetStatus->setObjectName("labelNetStatus");
+    labelNetStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(netTitle, 0, 0);
+    grid->addWidget(labelNetStatus, 0, 1);
+
+    auto addRow = [&](int row, const QString &name, QLabel *&value) {
+        QLabel *cap = new QLabel(name, netList);
+        cap->setProperty("nemberCaption", true);
+        value = new QLabel(netList);
+        value->setProperty("nemberNetValue", true);
+        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        grid->addWidget(cap, row, 0);
+        grid->addWidget(value, row, 1);
+    };
+    addRow(1, tr("Network"), labelNetName);
+    addRow(2, tr("Block"), labelNetBlocks);
+    addRow(3, tr("Last block"), labelNetLastBlock);
+    addRow(4, tr("Connections"), labelNetPeers);
+    QLabel *labelAlgo = nullptr;
+    addRow(5, tr("Algorithm"), labelAlgo);
+    labelAlgo->setText("EmberPow");
+
+    QVBoxLayout *netColumn = new QVBoxLayout();
+    netColumn->setContentsMargins(0, 0, 0, 20);
+    netColumn->addWidget(netList);
+    netColumn->addStretch(1);
+    ui->heroLayout->insertLayout(ui->heroLayout->count() - 1, netColumn); // before the fins
+
+    // Card with the block-time fins.
     networkFrame = new QFrame(this);
     networkFrame->setObjectName("chartFrame");
     QVBoxLayout *box = new QVBoxLayout(networkFrame);
@@ -745,21 +771,13 @@ void OverviewPage::createNetworkCard()
     box->setSpacing(10);
 
     QHBoxLayout *head = new QHBoxLayout();
-    head->setSpacing(14);
     QLabel *title = new QLabel(tr("Block times, last %1 blocks").arg(BLOCK_CHART_SIZE), networkFrame);
+    QLabel *target = new QLabel(tr("dashed line: 60 s target"), networkFrame);
     title->setProperty("nemberCaption", true);
-    labelNetStatus = new QLabel(networkFrame);
-    labelNetPeers = new QLabel(networkFrame);
-    labelNetName = new QLabel(networkFrame);
-    QLabel *algo = new QLabel(tr("EmberPow, 60 s target"), networkFrame);
-    for (QLabel *l : {labelNetStatus, labelNetPeers, labelNetName, algo})
-        l->setProperty("nemberCaption", true);
+    target->setProperty("nemberCaption", true);
     head->addWidget(title);
     head->addStretch(1);
-    head->addWidget(labelNetStatus);
-    head->addWidget(labelNetPeers);
-    head->addWidget(labelNetName);
-    head->addWidget(algo);
+    head->addWidget(target);
     box->addLayout(head);
 
     blockChart = new BlockTimeChart(networkFrame);

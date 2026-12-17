@@ -326,6 +326,8 @@ public:
         setFixedWidth(260);
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
         setAttribute(Qt::WA_TransparentForMouseEvents);
+        // Plain QWidget subclass: keep the main window's ".QWidget" background off it.
+        setStyleSheet("background: transparent;");
     }
 
 protected:
@@ -354,6 +356,7 @@ public:
     {
         setMinimumHeight(52);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setStyleSheet("background: transparent;");
     }
 
     void setTimes(const std::vector<int> &secs)

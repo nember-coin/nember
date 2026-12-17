@@ -66,9 +66,6 @@ public Q_SLOTS:
     void assetIssueUniqueClicked(const QModelIndex &index);
     void assetReissueClicked(const QModelIndex &index);
     void outOfSyncWarningClicked();
-    /** Nember: the Send and Receive buttons on the balance card. */
-    void sendCoinsClicked();
-    void receiveCoinsClicked();
 
 private:
     Ui::OverviewPage *ui;

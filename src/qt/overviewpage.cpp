@@ -460,7 +460,6 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     const bool dark = darkModeEnabled;
     const QString card = dark ? "#1c1f24" : "#ffffff";
     const QString border = dark ? "#2a2e35" : "#e2ddd5";
-    const QString strongBorder = dark ? "#3a3e46" : "#cfc9bf";
     const QString text = dark ? "#f2efea" : "#14161a";
     const QString caption = dark ? "#8a867f" : "#6e6a64";
     const QString unitColor = dark ? "#f5a524" : "#b5600c";
@@ -471,31 +470,24 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
 #endif
     setStyleSheet(QString(
         "#frame, #frame_2, #chartFrame, #assetFrame, QFrame[nemberTile=\"true\"] { background-color: %1; border: 1px solid %2; border-radius: 12px; }"
-        "QLabel[nemberCaption=\"true\"] { color: %5; font-family: Inter; font-size: 12px; background: transparent; border: none; }"
-        "#labelBalance { color: %4; font-family: %6; font-size: 34px; }"
-        "#labelTotal { color: %5; font-family: %6; font-size: 13px; }"
-        "#labelUnconfirmed, #labelImmature { color: %4; font-family: %6; font-size: 16px; }"
+        "QLabel[nemberCaption=\"true\"] { color: %4; font-family: Inter; font-size: 12px; background: transparent; border: none; }"
+        "#labelBalance { color: %3; font-family: %5; font-size: 34px; }"
+        "#labelTotal { color: %4; font-family: %5; font-size: 13px; }"
+        "#labelUnconfirmed, #labelImmature { color: %3; font-family: %5; font-size: 16px; }"
         "#netList { background: transparent; border: none; border-left: 1px solid %2; }"
-        "QLabel[nemberNetValue=\"true\"] { color: %4; font-family: %6; font-size: 13px; background: transparent; border: none; }"
-        "#labelNetStatus { color: %5; font-size: 12px; background: transparent; border: none; }"
-        "#labelWatchAvailable, #labelWatchPending, #labelWatchImmature, #labelWatchTotal { color: %5; font-family: %6; font-size: 12px; }"
-        "#recentTransactionsLabel { color: %4; font-family: \"Space Grotesk\"; font-size: 15px; }"
-        "QPushButton#overviewSendButton { background-color: #ff6a2b; border: 1px solid #ff6a2b; color: #14161a; border-radius: 8px; padding: 8px 24px; font-weight: 600; }"
-        "QPushButton#overviewSendButton:hover { background-color: #ff8148; border-color: #ff8148; }"
-        "QPushButton#overviewReceiveButton { background-color: transparent; border: 1px solid %3; color: %4; border-radius: 8px; padding: 8px 24px; }"
-        "QPushButton#overviewReceiveButton:hover { border-color: #ff6a2b; }"
-    ).arg(card, border, strongBorder, text, caption, mono));
+        "QLabel[nemberNetValue=\"true\"] { color: %3; font-family: %5; font-size: 13px; background: transparent; border: none; }"
+        "#labelNetStatus { color: %4; font-size: 12px; background: transparent; border: none; }"
+        "#labelWatchAvailable, #labelWatchPending, #labelWatchImmature, #labelWatchTotal { color: %4; font-family: %5; font-size: 12px; }"
+        "#recentTransactionsLabel { color: %3; font-family: \"Space Grotesk\"; font-size: 15px; }"
+    ).arg(card, border, text, caption, mono));
     balanceUnitColor = unitColor;
 
     ui->labelBalance->setTextFormat(Qt::RichText);
     ui->pageLayout->setStretchFactor(ui->frame_2, 1);
 
     // Cooling fins on the right of the balance card.
-    ui->heroLayout->setStretch(0, 1);
     ui->heroLayout->addWidget(new EmberFins(ui->frame));
 
-    connect(ui->overviewSendButton, &QPushButton::clicked, this, &OverviewPage::sendCoinsClicked);
-    connect(ui->overviewReceiveButton, &QPushButton::clicked, this, &OverviewPage::receiveCoinsClicked);
 
     createNetworkCard();
 
@@ -761,7 +753,11 @@ void OverviewPage::createNetworkCard()
     netColumn->setContentsMargins(0, 0, 0, 20);
     netColumn->addWidget(netList);
     netColumn->addStretch(1);
-    ui->heroLayout->insertLayout(ui->heroLayout->count() - 1, netColumn); // before the fins
+    // Centred in the free space between the balance and the fins.
+    const int finsAt = ui->heroLayout->count() - 1;
+    ui->heroLayout->insertStretch(finsAt, 1);
+    ui->heroLayout->insertLayout(finsAt + 1, netColumn);
+    ui->heroLayout->insertStretch(finsAt + 2, 1);
 
     // Card with the block-time fins.
     networkFrame = new QFrame(this);

@@ -47,8 +47,8 @@ Stages so far:
 | 4 | Infrastructure: Docker template, block explorer, solo pool, website | done |
 | 5 | Mainnet | started 2 December 2026 |
 
-Next: tests on real GTX 10-series and RX 470–580 cards, signed and
-reproducible releases, and a second seed node.
+Next: tests on real GTX 10-series and RX 470–580 cards, reproducible builds
+and code-signed Windows downloads.
 
 Principles
 ----------
@@ -114,8 +114,10 @@ Nember is built to be easy to support:
   blocks, DarkGravityWave difficulty, coinbase maturity 100.
 - **Predictable supply.** No premine, no dev fee, no hidden allocation.
   Circulating supply follows directly from block height.
-- **Verified builds.** Linux, Windows and Docker builds come from automated CI
-  with SHA256 checksums. Signed releases are planned.
+- **Verified builds.** Linux, Windows, macOS and Docker builds come from
+  automated CI with SHA256 checksums. Since 4.8.6 the `SHA256SUMS` file of
+  every release is signed with the Nember release key
+  ([contrib/verify/nember-releases.asc](contrib/verify/nember-releases.asc)).
 
 - **Confirmations.** Wait for at least **60 confirmations** before crediting
   deposits. Well-connected nodes refuse reorganisations of 60 blocks or more;

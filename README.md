@@ -10,9 +10,6 @@ energy is spare: on solar surplus or in your cheapest hours, and let the card re
 the rest of the time. Fair launch, zero premine: every single coin is mined — by
 people, on real graphics cards. An honest, open-source project from the north.
 
-> **Experimental software.** Nember is new, and any coin it produces may be
-> worth nothing. Mine it for the heat, the learning and the fun.
-
 Status
 ------
 

@@ -1,3 +1,11 @@
+> **Note: this is the original Ravencoin roadmap, kept unchanged for reference
+> because Nember is a fork of Ravencoin Core v4.8.0. It is not Nember's plan.**
+> Figures and features here (such as the 21 billion supply, assets, messaging and
+> voting) do not apply to Nember. Nember's own plan is at
+> [nember.org/roadmap](https://nember.org/roadmap), its rules in the
+> [technical paper](https://nember.org/docs/technical-paper/) and
+> [doc/CHANGES.md](../doc/CHANGES.md).
+
 # Ravencoin Roadmap
 
 ### Phase 1 - (Complete)

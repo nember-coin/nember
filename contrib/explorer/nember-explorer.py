@@ -499,7 +499,7 @@ def page(title, body, chain, active=None):
             "placeholder='Block height, hash, transaction or address'></form></div></header>"
             "<main class=wrap>%s</main><footer><div class='wrap fi'><div>"
             "<p>Old cards. Warm homes. Nothing wasted.</p>"
-            "<p>Experimental software; coins may have no value. This page stores no visitor data: no cookies, "
+            "<p>This page stores no visitor data: no cookies, "
             "no access log, no scripts. Check every number yourself: <a href=/api/supply>/api/supply</a>, "
             "<a href=/api/finders>/api/finders</a>, <a href=/api/network>/api/network</a>, "
             "<a href=/api/reorgs>/api/reorgs</a>.</p>"

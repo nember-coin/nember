@@ -1,3 +1,10 @@
+> **Note: this is the original Ravencoin whitepaper (2018), kept unchanged for
+> reference because Nember is a fork of Ravencoin Core v4.8.0. It does not describe
+> Nember.** Nember has its own supply, algorithm (EmberPow) and rules, and the
+> Ravencoin assets system is switched off. Nember's own description is the
+> [technical paper](https://nember.org/docs/technical-paper/); every consensus
+> change is listed in [doc/CHANGES.md](../doc/CHANGES.md).
+
 <h1 align="center">
   Ravencoin: A Peer to Peer Electronic System for the Creation and Transfer of Assets<br>
 </h1>

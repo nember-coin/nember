@@ -6,9 +6,8 @@ and every picture comes from a real test of the wallet. The pictures were
 taken on the Nember testnet, so some show a **TESTNET** badge and addresses
 that start with **T**. On the main network addresses start with **N**.
 
-> **Experimental software.** Nember is a hobby and learning project, and NEMB
-> may never have any value. Never keep more in the wallet than you could
-> afford to lose, and keep your recovery words offline.
+> **Keep your recovery words offline.** Anyone who has them can spend the
+> coins in your wallet.
 
 ## Contents
 

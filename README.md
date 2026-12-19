@@ -10,9 +10,6 @@ energy is spare: on solar surplus or in your cheapest hours, and let the card re
 the rest of the time. Fair launch, zero premine: every single coin is mined — by
 people, on real graphics cards. An honest, open-source project from the north.
 
-> **Experimental software.** Nember is new, and any coin it produces may be
-> worth nothing. Mine it for the heat, the learning and the fun.
-
 Status
 ------
 
@@ -98,7 +95,7 @@ switch over.
 | you want to learn how a cryptocurrency works from the inside | you need a battle-tested network today — Nember is new and small |
 | you enjoy a small, honest, open project | you prefer big, established projects over small community-run ones |
 
-Nember is young and experimental. Today it has no market price — what it grows
+Nember is young. Today it has no market price — what it grows
 into depends on the people who mine and build with it.
 
 For pools and exchanges

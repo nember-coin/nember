@@ -114,6 +114,13 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(s["ok"], True)
         assert_equal(s["difference"], "0.00000000")
         assert_equal(Decimal(s["utxo_total"]), node.gettxoutsetinfo()["total_amount"])
+        for kind in ("circulating", "total"):
+            with urllib.request.urlopen("http://127.0.0.1:%d/api/supply/%s" % (self.web_port, kind),
+                                        timeout=30) as r:
+                assert_equal(r.status, 200)
+                assert r.headers["Content-Type"].startswith("text/plain"), r.headers["Content-Type"]
+                assert_equal(r.read().decode(), s["utxo_total"])
+        assert_equal(self.get("/api/supply/other")[0], 200)  # unknown suffix: the JSON as before
         status, _, home = self.get("/")
         assert "Supply check passed" in home
         assert "Deep chain reorganisation" not in home

@@ -909,7 +909,10 @@ class Explorer:
                 "full reward, and coins sent to unspendable outputs are burnt. They can never be more: every node "
                 "rejects a block whose coinbase pays more than the reward plus fees.</p>"
                 "<p>Check it yourself on your own node: <span class=mono>nember-cli gettxoutsetinfo</span>, "
-                "or as JSON: <a href=/api/supply>/api/supply</a>.</p></section>") % (
+                "or as JSON: <a href=/api/supply>/api/supply</a>. The same total as a plain number, for coin "
+                "trackers: <a href=/api/supply/circulating>/api/supply/circulating</a> and "
+                "<a href=/api/supply/total>/api/supply/total</a> (equal, because nothing is reserved or "
+                "locked).</p></section>") % (
                     p["halving"], p["slow_start"], p["slow_start"] or 1)
         return page("Supply", body, self.chain, "/supply")
 
@@ -1241,6 +1244,13 @@ def make_handler(ex, cors_origin=None, static_files=None):
             try:
                 if not parts:
                     return self.send(200, ex.home())
+                if parts[:2] == ["api", "supply"] and len(parts) == 3 and parts[2] in ("circulating", "total"):
+                    # Plain number for coin trackers and services that read one value.
+                    # Every coin is mined and none is reserved or locked, so circulating
+                    # and total supply are both the sum of all unspent outputs
+                    # (gettxoutsetinfo; coins sent to unspendable outputs are not counted).
+                    return self.send(200, ex.index.supply()["utxo_total"],
+                                     "text/plain; charset=utf-8", cors=True)
                 if parts[0] == "api" and len(parts) >= 2:
                     return self.send_api(parts[1], parts[2][:100] if len(parts) > 2 else "")
                 if parts[0] == "static" and len(parts) == 2:

@@ -95,7 +95,7 @@ switch over.
 | you want to learn how a cryptocurrency works from the inside | you need a battle-tested network today — Nember is new and small |
 | you enjoy a small, honest, open project | you prefer big, established projects over small community-run ones |
 
-Nember is young and experimental. Today it has no market price — what it grows
+Nember is young. Today it has no market price — what it grows
 into depends on the people who mine and build with it.
 
 For pools and exchanges

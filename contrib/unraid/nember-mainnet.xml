@@ -28,7 +28,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/nember-coin/nember</Support>
   <Project>https://github.com/nember-coin/nember</Project>
-  <Overview>Nember mainnet node (nemberd). Uses CPU and a little memory only; it does not mine. It finds other nodes by itself and only connects out, so no router port forwarding is needed. Optional solo pool (Solo pool = yes): GPU miners on your home network connect to port 6364 with their own address as user name, and every block they find pays them directly; the pool holds no coins. Experimental software: any coin may be worth nothing.</Overview>
+  <Overview>Nember mainnet node (nemberd). Uses CPU and a little memory only; it does not mine. It finds other nodes by itself and only connects out, so no router port forwarding is needed. Optional solo pool (Solo pool = yes): GPU miners on your home network connect to port 6364 with their own address as user name, and every block they find pays them directly; the pool holds no coins.</Overview>
   <Category>Crypto: Tools:</Category>
   <WebUI/>
   <TemplateURL/>

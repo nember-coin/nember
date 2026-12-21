@@ -63,6 +63,7 @@ TAIL_SUBSIDY = 1 * COIN
 
 UTXO_KEEP_SPENT = 120   # blocks a spent output stays in the table, to undo a reorganisation
 UTXO_BUDGET = 20        # seconds of output indexing per sync round while the table is built
+UTXO_REST = 3           # while building, rest this many times as long as each block took (work <= 1/4 of the time)
 RICHLIST_SIZE = 100     # addresses on the rich list
 
 
@@ -256,8 +257,11 @@ class Index:
     # rows are kept for UTXO_KEEP_SPENT blocks, so a reorganisation can be
     # undone (nodes refuse ones deeper than 60 blocks); a deeper one rebuilds
     # the table from block 1. The table is filled block by block in the
-    # background (utxo_backfill), at most UTXO_BUDGET seconds per round, so the
-    # node keeps serving the pool. Its total must equal gettxoutsetinfo.
+    # background (utxo_backfill), at most UTXO_BUDGET seconds per round, with a
+    # rest after each block UTXO_REST times as long as the block took: big
+    # blocks are slow to read (the node holds its main lock while it decodes
+    # one), so the node keeps CPU and time to serve the pool. Its total must
+    # equal gettxoutsetinfo.
 
     def utxo_apply(self, block, height):
         """Add a block's outputs and mark the outputs it spends. Caller holds self.lock."""
@@ -296,8 +300,9 @@ class Index:
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('utxo_height', ?)", (h,))
         self.rich_cache = None
 
-    def utxo_backfill(self, budget=None):
-        """Index outputs of blocks already in the block table, oldest first, for at most `budget` seconds."""
+    def utxo_backfill(self, budget=None, rest=UTXO_REST):
+        """Index outputs of blocks already in the block table, oldest first, for at most `budget` seconds,
+        resting `rest` times as long as each block took."""
         deadline = time.time() + (UTXO_BUDGET if budget is None else budget)
         done = 0
         try:
@@ -305,12 +310,15 @@ class Index:
                 row = self.query("SELECT hash FROM blocks WHERE height=?", (self.utxo_height + 1,))
                 if not row:
                     break
+                started = time.time()
                 block = self.rpc("getblock", row[0][0], 2)
                 with self.lock:
                     self.utxo_apply(block, self.utxo_height + 1)
                     done += 1
                     if done % 50 == 0:
                         self.db.commit()
+                if rest:
+                    time.sleep(min((time.time() - started) * rest, 30))
         finally:
             with self.lock:
                 self.db.commit()

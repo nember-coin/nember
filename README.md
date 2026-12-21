@@ -133,6 +133,17 @@ Using the wallet
 receive and send NEMB, and read the transaction list, with pictures from a
 real test run (taken on the testnet, so they show `T` addresses).
 
+Two light wallets do not download the block chain. They use the same 12 words
+as Nember Core, so the same wallet opens in all three:
+
+- **Nember Wallet for Android:**
+  [nember-wallet-android](https://github.com/nember-coin/nember-wallet-android)
+- **Nember Wallet for the web** (any browser, also iPhone):
+  <https://wallet.nember.org>, code in
+  [nember-wallet](https://github.com/nember-coin/nember-wallet)
+
+Downloads for everything: <https://nember.org/download>
+
 Building and testing
 --------------------
 
@@ -146,7 +157,7 @@ Credits
 
 Nember is built on [Ravencoin](https://github.com/RavenProject/Ravencoin), which
 in turn is built on [Bitcoin Core](https://github.com/bitcoin/bitcoin). Thank you
-to the Ravencoin and Bitcoin developers for the foundation this experiment stands on.
+to the Ravencoin and Bitcoin developers for the foundation this project stands on.
 
 Security
 --------

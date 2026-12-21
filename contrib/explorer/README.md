@@ -2,7 +2,7 @@ Nember block explorer
 =====================
 
 A small, read-only web page for a Nember node: blocks, transactions,
-addresses and search, plus three checks anyone can repeat:
+addresses and search, plus checks anyone can repeat:
 
 - **Supply check.** The coins that exist (the node's UTXO set,
   `gettxoutsetinfo` → `total_amount`) next to the most the reward schedule
@@ -30,11 +30,20 @@ addresses and search, plus three checks anyone can repeat:
   the pool's `--stats-file`, which holds no IP addresses. A new miner can check
   there that the pool counts their shares. Statistics older than 5 minutes are
   shown with a warning; without the file the section is left out.
+- **Rich list** (`/richlist`): the 100 addresses with the largest unspent
+  balance, their share of all coins and the blocks they found. The explorer
+  keeps its own table of unspent outputs for this (the node's indexes cannot
+  rank addresses), and the page compares the table's total with the node's
+  `gettxoutsetinfo`: they must be equal. An address is not a person (one
+  person can use many, and a pool or service can hold coins for many).
 
 Everything is also JSON: `/api/status`, `/api/supply`, `/api/finders`, `/api/network`, `/api/reorgs`,
 `/api/recent/<n>` (latest n blocks, at most 50), `/api/block/<height or hash>`,
 `/api/address/<address>`, `/api/mined/<address>` (blocks whose reward went to the address:
-count, first and last height), and with `--pool-stats` `/api/pool` (pool summary: active
+count, first and last height), `/api/tx/<txid>` (block, height, confirmations, time; inputs
+with the address and value they spend; outputs with type, addresses and, with `spentindex`,
+the transaction that spent them; fee), `/api/richlist` (the rich list with the total check;
+`"status": "building"` and progress while the table is first filled), and with `--pool-stats` `/api/pool` (pool summary: active
 addresses, hashrate, latest blocks) and `/api/pool/<address>` (`"active": false` for an
 address the pool has not seen). Errors are JSON too (`{"error": ...}`, 404 or 503).
 
@@ -71,6 +80,14 @@ the balance from the unspent outputs and the latest 50 transactions, read in
 block ranges of at most 20,000 transactions (by the index's counts), newest
 first, at most 200 ranges per lookup; it never loads an address's whole
 history at once.
+
+The rich list's table holds one row per unspent output (about 160,000 on
+mainnet in December 2026, a few tens of MB) plus spent outputs of the last 120
+blocks, so a chain reorganisation can be undone; a deeper one rebuilds the
+table. New blocks are added as they are indexed. On an existing index the
+table is filled once from block 1, reading each block from the node again, at
+most 20 seconds per round between the checks for new blocks; until then
+`/richlist` shows its progress.
 
 Run
 ---

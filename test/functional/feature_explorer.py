@@ -18,13 +18,20 @@
   pool's statistics file says about an address, worker names escaped, a
   warning for old statistics, "not seen" for other addresses, nothing when
   the file is missing or broken.
+- Transaction JSON (/api/tx): inputs with the address and value they spend,
+  outputs, fee; the coinbase has no fee; bad or unknown txids are 404.
+- Rich list (/richlist, /api/richlist): balances equal the node's address
+  index, the explorer's total equals gettxoutsetinfo (also with outputs
+  spent in the block that made them), and an index filled later from the
+  block table (backfill) gives the same list.
 - A 7-block reorganisation is recorded, shown as a warning, and the index
-  follows the new chain.
+  follows the new chain; the rich list's totals still match after it.
 """
 
 import importlib.util
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -71,6 +78,7 @@ class ExplorerTest(RavenTestFramework):
         spec = importlib.util.spec_from_file_location("nember_explorer", explorer_script(self.options.srcdir))
         ex = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ex)
+        self.ex = ex
         node = self.nodes[0]
 
         self.log.info("Reward schedule matches the node")
@@ -231,6 +239,9 @@ class ExplorerTest(RavenTestFramework):
         assert_equal(self.api("address/" + busy)["balance"],
                      "%.8f" % (Decimal(node.getaddressbalance({"addresses": [busy]})["balance"]) / 100000000))
 
+        self.check_tx_api(node, txid, dest)
+        self.check_richlist(node)
+
         self.log.info("Search")
         assert self.get("/search?q=7")[1].endswith("/block/7")
         assert self.get("/search?q=" + node.getblockhash(9))[1].endswith("/block/" + node.getblockhash(9))
@@ -244,6 +255,86 @@ class ExplorerTest(RavenTestFramework):
         status, _, body = self.get("/block/" + str(node.getblockcount() - 1))
         assert_equal(status, 200)
         assert "Next" in body and "Confirmations" in body
+
+    def check_tx_api(self, node, txid, dest):
+        self.log.info("Transaction JSON: inputs, outputs, fee")
+        raw = node.getrawtransaction(txid, 1)
+        t = self.api("tx/" + txid)
+        assert_equal(t["txid"], txid)
+        assert_equal(t["blockhash"], raw["blockhash"])
+        assert_equal(t["height"], node.getblockheader(raw["blockhash"])["height"])
+        assert_equal(t["confirmations"], raw["confirmations"])
+        assert_equal(t["coinbase"], False)
+        assert_equal(len(t["vin"]), len(raw["vin"]))
+        for mine, theirs in zip(t["vin"], raw["vin"]):
+            assert_equal((mine["txid"], mine["vout"], mine["address"]), (theirs["txid"], theirs["vout"], theirs["address"]))
+            assert_equal(mine["value"], "%.8f" % (Decimal(theirs["valueSat"]) / 100000000))
+        assert [o for o in t["vout"] if o["addresses"] == [dest] and o["value"] == "3.00000000"]
+        fee = sum(i["valueSat"] for i in raw["vin"]) - sum(int(o["value"] * 100000000) for o in raw["vout"])
+        assert fee > 0
+        assert_equal(t["fee"], "%.8f" % (Decimal(fee) / 100000000))
+        assert_equal(self.api("tx/" + txid.upper())["txid"], txid)
+        assert "Fee" in self.get("/tx/" + txid)[2]
+        cb = self.api("tx/" + node.getblock(node.getblockhash(5))["tx"][0])
+        assert_equal((cb["coinbase"], cb["fee"]), (True, None))
+        assert "coinbase" in cb["vin"][0]
+        for bad in ("00" * 32, "zz" * 32, "abc", "<script>"):
+            status, _, body = self.get("/api/tx/" + bad)
+            assert_equal(status, 404)
+            assert "error" in json.loads(body)
+
+    def richlist_ready(self, node):
+        r = self.api("richlist")
+        return r["status"] == "ready" and r["height"] == node.getblockcount() and r["check"] is not None
+
+    def check_richlist(self, node):
+        self.log.info("Rich list: balances and the total match the node")
+        wait_until(lambda: self.richlist_ready(node), err_msg="rich list", timeout=60)
+        r = self.api("richlist")
+        assert_equal(r["check"]["match"], True)
+        assert_equal(r["total"], "%.8f" % node.gettxoutsetinfo()["total_amount"])
+        balances = [Decimal(t["balance"]) for t in r["top"]]
+        assert_equal(balances, sorted(balances, reverse=True))
+        assert sum(balances) <= Decimal(r["total"])
+        for t in r["top"]:
+            node_balance = node.getaddressbalance({"addresses": [t["address"]]})["balance"]
+            assert_equal(t["balance"], "%.8f" % (Decimal(node_balance) / 100000000))
+            assert_equal(t["blocks_found"], self.api("mined/" + t["address"])["blocks"])
+        # A wallet spends its own unconfirmed change: outputs spent in the block that made them.
+        a, b = node.getnewaddress(), node.getnewaddress()
+        node.sendtoaddress(a, 2)
+        node.sendtoaddress(b, 1.5)
+        node.generate(1)
+        sync_blocks(self.nodes)
+        wait_until(lambda: self.richlist_ready(node), err_msg="rich list", timeout=60)
+        r = self.api("richlist")
+        assert_equal(r["check"]["match"], True)
+        body = self.get("/richlist")[2]
+        assert "Totals match" in body and "href=/richlist" in body
+        assert r["top"][0]["address"] in body
+
+        self.log.info("Rich list: an index filled later from the block table gives the same list")
+        db = os.path.join(self.options.tmpdir, "explorer.sqlite")
+        copy = os.path.join(self.options.tmpdir, "backfill.sqlite")
+        src, dst = sqlite3.connect(db), sqlite3.connect(copy)
+        src.backup(dst)
+        src.close()
+        dst.execute("DELETE FROM outputs")
+        dst.execute("DELETE FROM meta")
+        dst.commit()
+        dst.close()
+
+        def rpc(method, *params):
+            return getattr(node, method)(*params)
+        index = self.ex.Index(copy, rpc, "regtest", 6)
+        assert_equal(index.richlist()["status"], "building")
+        while index.utxo_backfill(budget=0.2):
+            pass
+        assert_equal(index.utxo_height, node.getblockcount())
+        mine = index.richlist()
+        assert_equal(mine["check"]["match"], True)
+        assert_equal((mine["top"], mine["total"]), (r["top"], r["total"]))
+        index.db.close()
 
     def write_pool(self, data):
         tmp = self.pool_file + ".tmp"
@@ -404,6 +495,8 @@ class ExplorerTest(RavenTestFramework):
         for h in range(node.getblockcount() - 12, node.getblockcount() + 1):
             assert_equal(self.api("block/%d" % h)["hash"], node.getblockhash(h))
         assert_equal(self.api("supply")["ok"], True)
+        wait_until(lambda: self.richlist_ready(node), err_msg="rich list after the reorg", timeout=60)
+        assert_equal(self.api("richlist")["check"]["match"], True)
 
 
 if __name__ == '__main__':

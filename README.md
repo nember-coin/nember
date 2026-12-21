@@ -124,7 +124,11 @@ Nember is built to be easy to support:
 - **Pool software.** A small solo pool that pays each block straight to the
   finder is in [contrib/solo-pool](contrib/solo-pool).
 
-The Nember project does not pay listing fees or market makers.
+The Nember project does not pay listing fees or market makers. Nember started
+as a hobby project and has no budget for them. Exchanges and markets that would
+like to support Nember are warmly welcome to add NEMB on their own: the
+[exchange integration guide](https://nember.org/docs/exchange-integration/)
+has everything needed.
 
 Using the wallet
 ----------------

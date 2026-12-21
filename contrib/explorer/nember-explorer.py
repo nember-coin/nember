@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Nember block explorer: a small, read-only web page for a Nember node.
 
-Shows blocks, transactions and addresses, and three things that let anyone
+Shows blocks, transactions and addresses, and things that let anyone
 check the chain is honest:
 
 - supply: the coins that exist (the node's UTXO set) next to the amount the
@@ -12,6 +12,9 @@ check the chain is honest:
 - who finds blocks, by payout address (the page) or by coinbase tag such as
   /nember-solo/, else address (/api/finders);
 - chain reorganisations, with a warning for deep ones;
+- the rich list (/richlist): addresses by unspent balance, from the
+  explorer's own table of unspent outputs, whose total is checked against
+  the node's gettxoutsetinfo;
 - how spread out block production is (/network): blocks per coinbase tag and
   per payout address over the last day and week, block times per day, and the
   software versions of this node's peers (counts only, no IP addresses).
@@ -22,8 +25,9 @@ pool's statistics file; /api/pool and /api/pool/<address> give the same as
 JSON. The pool's file holds no IP addresses.
 
 Python standard library only. Talks to the node over RPC (cookie). Keeps a
-small SQLite index (one row per block) for the block list, pool share and
-reorg history. Stores no visitor data: no IP addresses, no cookies.
+small SQLite index: one row per block (block list, pool share, reorg
+history) and one per unspent output (rich list). Stores no visitor data: no
+IP addresses, no cookies.
 """
 
 import argparse
@@ -56,6 +60,10 @@ CHAINS = {
 }
 INITIAL_SUBSIDY = 25 * COIN
 TAIL_SUBSIDY = 1 * COIN
+
+UTXO_KEEP_SPENT = 120   # blocks a spent output stays in the table, to undo a reorganisation
+UTXO_BUDGET = 20        # seconds of output indexing per sync round while the table is built
+RICHLIST_SIZE = 100     # addresses on the rich list
 
 
 def block_subsidy(height, chain):
@@ -178,7 +186,18 @@ class Index:
             CREATE TABLE IF NOT EXISTS reorgs (seen INTEGER, fork_height INTEGER, depth INTEGER,
                 old_tip TEXT, new_tip TEXT);
             CREATE INDEX IF NOT EXISTS blocks_payee ON blocks(payee);
+            CREATE TABLE IF NOT EXISTS outputs (txid BLOB, n INTEGER, address TEXT, value INTEGER,
+                height INTEGER, spent INTEGER, PRIMARY KEY (txid, n)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS outputs_spent ON outputs(spent);
+            CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER);
         """)
+        row = self.db.execute("SELECT value FROM meta WHERE key='utxo_height'").fetchone()
+        # Highest block whose outputs are in the outputs table. The genesis block's
+        # output cannot be spent and is not in the node's UTXO set either, so 0 means
+        # "nothing indexed yet".
+        self.utxo_height = row[0] if row else 0
+        self.rich_cache = None
+        self.rich_lock = threading.Lock()
         self.supply_cache = None
         self.supply_lock = threading.Lock()   # one gettxoutsetinfo at a time (it reads the whole UTXO set)
         self.hashrate_cache = {}
@@ -203,6 +222,7 @@ class Index:
             old_tip = self.query("SELECT hash FROM blocks WHERE height=?", (top,))[0][0]
             with self.lock:
                 self.db.execute("DELETE FROM blocks WHERE height>?", (h,))
+                self.utxo_rollback(h)
                 self.db.execute("INSERT INTO reorgs VALUES (?,?,?,?,?)",
                                 (int(time.time()), h, depth, old_tip, self.rpc("getbestblockhash")))
                 self.db.commit()
@@ -220,10 +240,117 @@ class Index:
                 self.db.execute("INSERT OR REPLACE INTO blocks VALUES (?,?,?,?,?,?,?,?)",
                                 (height, block["hash"], block["time"], len(block["tx"]), block["size"],
                                  value, payee, tag))
+                if self.utxo_height == height - 1:
+                    self.utxo_apply(block, height)   # caught up: no second getblock
                 if height % 500 == 0 or height == tip:
                     self.db.commit()
         with self.lock:
             self.db.commit()
+
+    # ----------------------------------------------------------------------
+    # Unspent outputs, for the rich list
+    #
+    # The node's address index answers "what does this address hold", but not
+    # "which addresses hold the most". So the explorer keeps its own table: one
+    # row per output, marked with the height of the block that spent it. Spent
+    # rows are kept for UTXO_KEEP_SPENT blocks, so a reorganisation can be
+    # undone (nodes refuse ones deeper than 60 blocks); a deeper one rebuilds
+    # the table from block 1. The table is filled block by block in the
+    # background (utxo_backfill), at most UTXO_BUDGET seconds per round, so the
+    # node keeps serving the pool. Its total must equal gettxoutsetinfo.
+
+    def utxo_apply(self, block, height):
+        """Add a block's outputs and mark the outputs it spends. Caller holds self.lock."""
+        new, spends = [], []
+        for t in block["tx"]:
+            txid = bytes.fromhex(t["txid"])
+            for o in t["vout"]:
+                spk = o.get("scriptPubKey", {})
+                value = to_favils(o["value"])
+                # Outputs that can never be spent (OP_RETURN, too long) are not
+                # in the node's UTXO set; zero-value ones do not change any total.
+                if not value or spk.get("hex", "").startswith("6a") or len(spk.get("hex", "")) > 20000:
+                    continue
+                addrs = spk.get("addresses") or []
+                new.append((txid, o["n"], addrs[0] if len(addrs) == 1 else "", value, height))
+            spends.extend((height, bytes.fromhex(i["txid"]), i["vout"]) for i in t["vin"] if "coinbase" not in i)
+        # Outputs first: a transaction may spend an output of the same block.
+        self.db.executemany("INSERT OR REPLACE INTO outputs VALUES (?,?,?,?,?,NULL)", new)
+        self.db.executemany("UPDATE outputs SET spent=? WHERE txid=? AND n=?", spends)
+        if height % 100 == 0:
+            self.db.execute("DELETE FROM outputs WHERE spent<?", (height - UTXO_KEEP_SPENT,))
+        self.utxo_height = height
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('utxo_height', ?)", (height,))
+
+    def utxo_rollback(self, h):
+        """Undo blocks above height h. Caller holds self.lock."""
+        if self.utxo_height <= h:
+            return
+        if self.utxo_height - h > UTXO_KEEP_SPENT:
+            self.db.execute("DELETE FROM outputs")   # spent rows already pruned: start again
+            h = 0
+        else:
+            self.db.execute("DELETE FROM outputs WHERE height>?", (h,))
+            self.db.execute("UPDATE outputs SET spent=NULL WHERE spent>?", (h,))
+        self.utxo_height = h
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('utxo_height', ?)", (h,))
+        self.rich_cache = None
+
+    def utxo_backfill(self, budget=None):
+        """Index outputs of blocks already in the block table, oldest first, for at most `budget` seconds."""
+        deadline = time.time() + (UTXO_BUDGET if budget is None else budget)
+        done = 0
+        try:
+            while time.time() < deadline:
+                row = self.query("SELECT hash FROM blocks WHERE height=?", (self.utxo_height + 1,))
+                if not row:
+                    break
+                block = self.rpc("getblock", row[0][0], 2)
+                with self.lock:
+                    self.utxo_apply(block, self.utxo_height + 1)
+                    done += 1
+                    if done % 50 == 0:
+                        self.db.commit()
+        finally:
+            with self.lock:
+                self.db.commit()
+        return done
+
+    def richlist(self, top=RICHLIST_SIZE):
+        """Addresses by unspent balance, with the table's total checked against gettxoutsetinfo."""
+        tip = self.query("SELECT MAX(height) FROM blocks")[0][0] or 0
+        indexed = self.utxo_height
+        if indexed < tip - 1:
+            return {"status": "building", "indexed_height": indexed, "height": tip,
+                    "percent_done": round(100.0 * indexed / tip, 1) if tip else 0.0}
+        with self.rich_lock:
+            cached = self.rich_cache
+            if cached and cached["height"] == indexed:
+                return cached
+            rows = self.query("SELECT address, SUM(value), COUNT(*) FROM outputs WHERE spent IS NULL AND address!='' "
+                              "GROUP BY address ORDER BY SUM(value) DESC, address LIMIT ?", (top,))
+            total, holders = self.query("SELECT SUM(value), COUNT(DISTINCT address) FROM outputs "
+                                        "WHERE spent IS NULL")[0]
+            total = total or 0
+            no_addr = self.query("SELECT COALESCE(SUM(value), 0), COUNT(*) FROM outputs "
+                                 "WHERE spent IS NULL AND address=''")[0]
+            if no_addr[1]:
+                holders -= 1   # the empty "address" of outputs with no single address
+            found = dict(self.query("SELECT payee, COUNT(*) FROM blocks WHERE height>0 AND payee IN (%s) "
+                                    "GROUP BY payee" % ",".join("?" * len(rows)), [r[0] for r in rows])) if rows else {}
+            check = None
+            s = self.supply()
+            if s["height"] == indexed:
+                node_total = to_favils(s["utxo_total"])
+                check = {"height": indexed, "gettxoutsetinfo_total": fmt(node_total), "explorer_total": fmt(total),
+                         "match": node_total == total}
+            pct = lambda v: round(100.0 * v / total, 4) if total else 0.0  # noqa: E731
+            self.rich_cache = {
+                "status": "ready", "height": indexed, "total": fmt(total), "addresses_with_balance": holders,
+                "without_address": fmt(no_addr[0]), "check": check,
+                "top": [{"rank": n + 1, "address": a, "balance": fmt(v), "percent": pct(v), "outputs": c,
+                         "blocks_found": found.get(a, 0)} for n, (a, v, c) in enumerate(rows)]}
+            return self.rich_cache
 
     def supply(self):
         best = self.rpc("getbestblockhash")
@@ -481,7 +608,8 @@ def link(kind, value, text=None):
 # no image; only Inkscape ids and whitespace were removed.
 LOGO = """<svg class="logo" role="img" aria-label="Nember" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 648 220"><svg x="0" y="0" width="220" height="220" viewBox="0 0 200 200"><defs><radialGradient id="nl-face" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#22262D"/><stop offset="1" stop-color="#14161A"/></radialGradient><radialGradient id="nl-halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FF6A2B" stop-opacity=".38"/><stop offset=".55" stop-color="#FF6A2B" stop-opacity=".08"/><stop offset="1" stop-color="#FF6A2B" stop-opacity="0"/></radialGradient><linearGradient x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#FF6A2B"/></linearGradient><linearGradient x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#FF5A1F"/></linearGradient></defs><circle cx="100" cy="100" r="98" fill="url(#nl-face)"/><line x1="151.42" y1="38.72" x2="161.06" y2="27.23" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="155.57" y1="42.45" x2="165.99" y2="31.66" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="159.45" y1="46.47" x2="170.60" y2="36.43" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="163.04" y1="50.75" x2="174.86" y2="41.51" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="166.32" y1="55.26" x2="178.76" y2="46.88" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="169.28" y1="60.00" x2="182.27" y2="52.50" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="171.90" y1="64.93" x2="185.39" y2="58.35" stroke="#FC7F29" stroke-width="2.4" stroke-linecap="round"/><line x1="174.17" y1="70.03" x2="188.08" y2="64.41" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="176.08" y1="75.28" x2="190.35" y2="70.64" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="177.62" y1="80.65" x2="192.18" y2="77.02" stroke="#FD762A" stroke-width="2.4" stroke-linecap="round"/><line x1="178.78" y1="86.11" x2="193.56" y2="83.50" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.56" y1="91.64" x2="194.48" y2="90.07" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.95" y1="97.21" x2="194.94" y2="96.68" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.95" y1="102.79" x2="194.94" y2="103.32" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="179.56" y1="108.36" x2="194.48" y2="109.93" stroke="#FE6D29" stroke-width="2.4" stroke-linecap="round"/><line x1="178.78" y1="113.89" x2="193.56" y2="116.50" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="177.62" y1="119.35" x2="192.18" y2="122.98" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="176.08" y1="124.72" x2="190.35" y2="129.36" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="174.17" y1="129.97" x2="188.08" y2="135.59" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="171.90" y1="135.07" x2="185.39" y2="141.65" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="169.28" y1="140.00" x2="182.27" y2="147.50" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="166.32" y1="144.74" x2="178.76" y2="153.12" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="163.04" y1="149.25" x2="174.86" y2="158.49" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="159.45" y1="153.53" x2="170.60" y2="163.57" stroke="#FF5A1F" stroke-width="2.4" stroke-linecap="round"/><line x1="40.55" y1="153.53" x2="29.40" y2="163.57" stroke="#FB8828" stroke-width="2.4" stroke-linecap="round"/><line x1="36.96" y1="149.25" x2="25.14" y2="158.49" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="33.68" y1="144.74" x2="21.24" y2="153.12" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="30.72" y1="140.00" x2="17.73" y2="147.50" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="28.10" y1="135.07" x2="14.61" y2="141.65" stroke="#FA9027" stroke-width="2.4" stroke-linecap="round"/><line x1="25.83" y1="129.97" x2="11.92" y2="135.59" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="23.92" y1="124.72" x2="9.65" y2="129.36" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="22.38" y1="119.35" x2="7.82" y2="122.98" stroke="#F99826" stroke-width="2.4" stroke-linecap="round"/><line x1="21.22" y1="113.89" x2="6.44" y2="116.50" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.44" y1="108.36" x2="5.52" y2="109.93" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.05" y1="102.79" x2="5.06" y2="103.32" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.05" y1="97.21" x2="5.06" y2="96.68" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="20.44" y1="91.64" x2="5.52" y2="90.07" stroke="#F79F25" stroke-width="2.4" stroke-linecap="round"/><line x1="21.22" y1="86.11" x2="6.44" y2="83.50" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="22.38" y1="80.65" x2="7.82" y2="77.02" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="23.92" y1="75.28" x2="9.65" y2="70.64" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="25.83" y1="70.03" x2="11.92" y2="64.41" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="28.10" y1="64.93" x2="14.61" y2="58.35" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="30.72" y1="60.00" x2="17.73" y2="52.50" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="33.68" y1="55.26" x2="21.24" y2="46.88" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="36.96" y1="50.75" x2="25.14" y2="41.51" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="40.55" y1="46.47" x2="29.40" y2="36.43" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="44.43" y1="42.45" x2="34.01" y2="31.66" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><line x1="48.58" y1="38.72" x2="38.94" y2="27.23" stroke="#F5A524" stroke-width="2.4" stroke-linecap="round"/><circle cx="100" cy="100" r="75" fill="#14161A" stroke="#2A2E35" stroke-width="1.5"/><circle cx="100" cy="100" r="74" fill="url(#nl-halo)"/><path d="M19,100 A81,81 0 0,1 181,100" fill="none"/><path style="font-weight:700;font-size:20px;font-family:'Space Grotesk', Inter, 'Segoe UI', Arial, sans-serif;letter-spacing:2;text-anchor:middle;fill:#f5a524" d="m 58.699894,30.112621 -6.308156,-12.498287 4.481529,-2.261924 7.97891,9.638744 0.321384,-0.16221 -5.497107,-10.891364 2.32111,-1.171514 6.308156,12.498286 -4.481528,2.261925 -7.97891,-9.638745 -0.321385,0.16221 5.497108,10.891364 z m 13.971346,-6.479807 -4.024898,-13.40896 8.620046,-2.5874341 0.689982,2.2986788 -6.091498,1.8284533 0.960225,3.198995 5.555141,-1.667458 0.689982,2.298679 -5.55514,1.667458 0.994725,3.313928 6.206432,-1.862952 0.689983,2.298678 z M 85.280248,19.996381 84.027187,6.052571 88.90752,5.6139996 92.409761,17.548434 92.768316,17.516212 94.08665,5.148577 98.966983,4.7100056 100.22004,18.653816 97.670319,18.882947 96.590896,6.8713504 96.232341,6.903572 94.921396,19.129979 90.578896,19.520218 87.109106,7.7234319 86.75055,7.7556535 87.829973,19.76725 Z m 19.219262,-1.073337 0.2914,-2.301625 1.82543,0.231117 1.17569,-9.2858687 -1.82543,-0.2311176 0.29141,-2.3016257 7.14298,0.9043734 q 1.90479,0.2411662 2.93502,1.3392677 1.03274,1.0782598 0.82674,2.705271 l -0.0251,0.1984159 q -0.12058,0.952397 -0.55561,1.522268 -0.43251,0.550029 -0.97126,0.824533 -0.51639,0.257174 -0.97049,0.340798 l -0.0452,0.357149 q 0.42145,0.174316 0.89462,0.576939 0.47569,0.382782 0.75496,1.04309 0.29911,0.662821 0.17351,1.654901 l -0.0251,0.198416 q -0.22106,1.746061 -1.51481,2.570082 -1.29124,0.80418 -3.15635,0.568038 z m 5.47952,-7.612018 2.42067,0.306482 q 0.81351,0.102998 1.38215,-0.248359 0.58848,-0.348846 0.68142,-1.082985 l 0.0251,-0.198416 q 0.0955,-0.753981 -0.37018,-1.2161289 -0.46313,-0.4819895 -1.29647,-0.5874997 l -2.42068,-0.3064821 z m -0.73355,5.793748 2.46036,0.311506 q 0.85319,0.108022 1.42183,-0.243335 0.58847,-0.348846 0.68645,-1.122668 l 0.0251,-0.198416 q 0.098,-0.773823 -0.36515,-1.255812 -0.46313,-0.48199 -1.33616,-0.592524 l -2.46036,-0.311507 z m 10.73946,4.285997 4.15078,-13.3705288 8.59534,2.6683568 -0.71157,2.29209 -6.07404,-1.885638 -0.99025,3.189826 5.53922,1.719608 -0.71157,2.29209 -5.53921,-1.719607 -1.02584,3.304431 6.18865,1.921216 -0.71157,2.292091 z m 12.39938,4.196489 6.36695,-12.46844 5.41486,2.765074 q 1.1756,0.600312 1.83919,1.455676 0.66359,0.855363 0.7625,1.849052 0.0989,0.993688 -0.41954,2.008976 l -0.10915,0.213744 q -0.57303,1.12216 -1.46212,1.543961 -0.88909,0.421801 -1.83654,0.34221 l -0.16372,0.320617 q 0.69429,0.39945 0.84967,1.062667 0.16447,0.645406 -0.21755,1.393512 l -2.0829,4.078961 -2.35119,-1.200624 1.91009,-3.740532 q 0.21829,-0.427489 0.12317,-0.812913 -0.0773,-0.376329 -0.59386,-0.640102 l -3.27742,-1.673598 -2.40125,4.702383 z m 5.84392,-5.639206 2.8143,1.437111 q 0.83717,0.427495 1.52767,0.21868 0.71742,-0.217531 1.09943,-0.965637 l 0.091,-0.178121 q 0.38202,-0.748106 0.14629,-1.429894 -0.22662,-0.6996 -1.0816,-1.136191 l -2.81431,-1.437111 z" aria-label="NEMBER"/><path d="M4.5,100 A95.5,95.5 0 0,0 195.5,100" fill="none"/><path style="font-weight:700;font-size:20px;font-family:'Space Grotesk', Inter, 'Segoe UI', Arial, sans-serif;letter-spacing:2;text-anchor:middle;fill:#f5a524" d="m 51.268083,182.30671 6.443763,-12.42891 4.456654,2.31055 -3.147252,12.11046 0.319601,0.16569 5.615279,-10.83091 2.308227,1.1967 -6.443763,12.42891 -4.456653,-2.31054 3.147251,-12.11046 -0.319601,-0.1657 -5.615279,10.83091 z m 13.866235,6.7014 4.525776,-13.2483 8.516762,2.90943 -0.775848,2.27113 -6.018511,-2.05599 -1.079721,3.16066 5.48858,1.87497 -0.775848,2.27113 -5.488579,-1.87496 -1.118514,3.27422 6.132069,2.09479 -0.775847,2.27114 z m 15.659306,4.54994 2.175431,-11.39419 -4.007611,-0.76515 0.450089,-2.35742 10.608381,2.02541 -0.450089,2.35741 -4.00761,-0.76515 -2.175432,11.39419 z m 11.511031,1.85171 -1.661608,-14.02229 2.619788,0.0333 1.205073,12.17633 0.359971,0.005 1.914673,-12.13661 4.559628,0.0581 1.60504,12.18142 0.35997,0.005 1.51471,-12.1417 2.61979,0.0334 -2.01809,13.97544 -4.55964,-0.0581 -1.641468,-12.46191 -0.359971,-0.005 -1.958235,12.41607 z m 24.126645,-1.04969 q -2.60086,0.45289 -4.38477,-0.69814 -1.78734,-1.17073 -2.25053,-3.8307 l -0.57642,-3.31019 q -0.46319,-2.65997 0.82664,-4.34625 1.28641,-1.70597 3.88727,-2.15887 2.60086,-0.4529 4.3882,0.71783 1.78391,1.15103 2.2471,3.811 l 0.57642,3.31019 q 0.46319,2.65997 -0.82321,4.36595 -1.28984,1.68628 -3.8907,2.13918 z m -0.40487,-2.32502 q 1.45806,-0.2539 2.11837,-1.24182 0.66031,-0.98792 0.41327,-2.40657 l -0.60386,-3.46782 q -0.24704,-1.41865 -1.20242,-2.12523 -0.95538,-0.70658 -2.41343,-0.45268 -1.43836,0.25047 -2.11837,1.24182 -0.66031,0.98793 -0.41327,2.40658 l 0.60386,3.46781 q 0.24704,1.41866 1.20242,2.12523 0.97508,0.70315 2.41343,0.45268 z m 10.21859,-0.0761 -4.54079,-13.24315 5.75131,-1.97201 q 1.24864,-0.42813 2.32486,-0.31085 1.07622,0.11727 1.85947,0.73672 0.78326,0.61944 1.15301,1.69781 l 0.0778,0.22703 q 0.40867,1.19188 0.0941,2.12432 -0.31458,0.93244 -1.03024,1.5584 l 0.11676,0.34054 q 0.76972,-0.22164 1.3546,0.12754 0.57838,0.33026 0.85083,1.12485 l 1.48549,4.3324 -2.49728,0.85627 -1.36224,-3.97295 q -0.15569,-0.45405 -0.49893,-0.6535 -0.32433,-0.20594 -0.87298,-0.0178 l -3.48105,1.19358 1.71252,4.99456 z m 0.006,-8.12108 2.98917,-1.02492 q 0.88919,-0.30488 1.2189,-0.94651 0.34215,-0.66703 0.0697,-1.46162 l -0.0649,-0.18919 q -0.27245,-0.79459 -0.92651,-1.0989 -0.66055,-0.32323 -1.56865,-0.0119 l -2.98917,1.02492 z m 13.72692,3.0321 -6.50204,-12.39853 2.33801,-1.2261 2.58224,4.92399 0.31882,-0.1672 1.43843,-7.0325 2.99336,-1.56978 -1.96739,8.82298 8.64654,3.48266 -3.08192,1.61622 -6.74719,-2.8753 -0.31882,0.1672 2.63797,5.03026 z" aria-label="NETWORK"/><g transform="translate(100 100) scale(1.2222) translate(-50 -50)"><rect x="20" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="71" y="14" width="9" height="72" rx="1.8" fill="#F2EFEA"/><rect x="31.0" y="14.00" width="3" height="18" rx="1" fill="#F5A524"/><rect x="35.3" y="20.75" width="3" height="18" rx="1" fill="#F79F25"/><rect x="39.6" y="27.50" width="3" height="18" rx="1" fill="#F99826"/><rect x="43.9" y="34.25" width="3" height="18" rx="1" fill="#FA9027"/><rect x="48.2" y="41.00" width="3" height="18" rx="1" fill="#FB8828"/><rect x="52.5" y="47.75" width="3" height="18" rx="1" fill="#FC7F29"/><rect x="56.8" y="54.50" width="3" height="18" rx="1" fill="#FD762A"/><rect x="61.1" y="61.25" width="3" height="18" rx="1" fill="#FE6D29"/><rect x="65.4" y="68.00" width="3" height="18" rx="1" fill="#FF5A1F"/></g></svg><path d="m 264.366,160.33199 q -10.212,0 -17.94,-4.278 -7.728,-4.416 -12.006,-12.282 -4.278,-7.866 -4.278,-18.216 v -1.656 q 0,-10.488 4.278,-18.354 4.278,-7.865996 11.868,-12.143996 7.59,-4.416 17.388,-4.416 9.522,0 16.836,4.14 7.314,4.14 11.454,11.729996 4.14,7.452 4.14,17.664 v 4.968 h -54.924 q 0.276,10.902 6.762,17.112 6.624,6.072 16.698,6.072 8.694,0 13.386,-3.864 4.692,-4.002 7.176,-9.66 l 9.384,4.554 q -2.07,4.278 -5.658,8.556 -3.588,4.278 -9.522,7.176 -5.934,2.898 -15.042,2.898 z m -23.046,-41.814 h 43.746 q -0.552,-9.384 -6.486,-14.628 -5.796,-5.243996 -14.904,-5.243996 -9.246,0 -15.18,5.243996 -5.934,5.244 -7.176,14.628 z m 75.83014,39.882 V 90.917994 h 10.626 v 8.418 h 1.932 q 1.932,-3.588 6.348,-6.624 4.416,-3.036 12.42,-3.036 7.866,0 12.696,3.45 4.83,3.45 7.176,8.417996 h 1.932 q 2.208,-4.967996 6.9,-8.417996 4.83,-3.45 13.524,-3.45 10.074,0 16.422,6.21 6.486,6.071996 6.486,16.835996 v 45.678 h -10.902 v -44.712 q 0,-6.762 -4.002,-10.626 -3.864,-4.001996 -10.902,-4.001996 -7.452,0 -12.282,4.829996 -4.692,4.83 -4.692,13.938 v 40.572 h -10.902 v -44.712 q 0,-6.762 -4.002,-10.626 -3.864,-4.001996 -10.902,-4.001996 -7.452,0 -12.282,4.829996 -4.692,4.83 -4.692,13.938 v 40.572 z m 158.07808,1.932 q -10.626,0 -16.422,-4.002 -5.658,-4.002 -8.418,-9.108 h -1.932 v 11.178 h -10.626 V 61.799994 h 10.902 v 39.743996 h 1.932 q 2.484,-4.691996 8.142,-8.555996 5.796,-4.002 16.422,-4.002 8.832,0 16.008,4.278 7.314,4.14 11.592,12.005996 4.278,7.728 4.278,18.492 v 1.794 q 0,10.902 -4.416,18.63 -4.278,7.728 -11.592,12.006 -7.176,4.14 -15.87,4.14 z m -2.898,-9.66 q 10.35,0 16.974,-6.624 6.624,-6.762 6.624,-18.768 v -1.242 q 0,-12.006 -6.624,-18.63 -6.624,-6.761996 -16.974,-6.761996 -10.488,0 -17.112,6.761996 -6.624,6.624 -6.624,18.63 v 1.242 q 0,12.006 6.624,18.768 6.762,6.624 17.112,6.624 z m 87.28389,9.66 q -10.212,0 -17.94,-4.278 -7.728,-4.416 -12.006,-12.282 -4.278,-7.866 -4.278,-18.216 v -1.656 q 0,-10.488 4.278,-18.354 4.278,-7.865996 11.868,-12.143996 7.59,-4.416 17.388,-4.416 9.522,0 16.836,4.14 7.314,4.14 11.454,11.729996 4.14,7.452 4.14,17.664 v 4.968 h -54.924 q 0.276,10.902 6.762,17.112 6.624,6.072 16.698,6.072 8.694,0 13.386,-3.864 4.692,-4.002 7.176,-9.66 l 9.384,4.554 q -2.07,4.278 -5.658,8.556 -3.588,4.278 -9.522,7.176 -5.934,2.898 -15.042,2.898 z m -23.046,-41.814 h 43.746 q -0.552,-9.384 -6.486,-14.628 -5.796,-5.243996 -14.904,-5.243996 -9.246,0 -15.18,5.243996 -5.934,5.244 -7.176,14.628 z m 75.8301,39.882 V 90.917994 h 10.626 v 8.28 h 1.932 q 3.312,-8.556 15.318,-8.556 h 8.004 v 9.935996 h -8.694 q -7.452,0 -11.868,4.14 -4.416,4.002 -4.416,12.558 v 41.124 z" style="font-size:138px;font-family:'Space Grotesk';letter-spacing:2;fill:#f2efea" aria-label="ember"/></svg>"""
 
-NAV = (("/", "Blocks"), ("/network", "Network"), ("/supply", "Supply"), ("/reorgs", "Reorgs"))
+NAV = (("/", "Blocks"), ("/network", "Network"), ("/supply", "Supply"), ("/richlist", "Rich list"),
+       ("/reorgs", "Reorgs"))
 
 
 def page(title, body, chain, active=None):
@@ -502,7 +630,7 @@ def page(title, body, chain, active=None):
             "<p>This page stores no visitor data: no cookies, "
             "no access log, no scripts. Check every number yourself: <a href=/api/supply>/api/supply</a>, "
             "<a href=/api/finders>/api/finders</a>, <a href=/api/network>/api/network</a>, "
-            "<a href=/api/reorgs>/api/reorgs</a>.</p>"
+            "<a href=/api/richlist>/api/richlist</a>, <a href=/api/reorgs>/api/reorgs</a>.</p>"
             "<p><a href=https://nember.org/ rel=noopener>nember.org</a> · Font: Space Grotesk "
             "(<a href=/static/SpaceGrotesk-OFL.txt>SIL OFL</a>)</p></div>%s</div></footer></body></html>") % (
         esc(title), net, CSS, LOGO, badge, nav, body, LOGO.replace('aria-label="Nember"', 'aria-hidden="true"', 1))
@@ -582,6 +710,7 @@ ADDRESS_MAX_CALLS = 200      # getaddresstxids calls per lookup; older history i
 BLOCK_TXS_SHOWN = 500        # transactions listed on a block page
 BLOCK_CACHE = 16             # block summaries kept
 NUMBER_RE = re.compile(r"[0-9]{1,10}")
+TXID_RE = re.compile(r"[0-9a-f]{64}")
 ADDRESS_LATEST = 50    # transactions shown
 ADDRESS_CACHE = 256    # address lookups kept until the next block
 
@@ -990,8 +1119,43 @@ class Explorer:
                 for txid, coinbase, nin, nout, out in summary_rows]
         return table(["Transaction", "Inputs", "Outputs", "Output total (NEMB)"], rows, num=(3,), wide=True)
 
+    def tx_data(self, txid):
+        """A transaction as JSON: inputs with the address and value they spend, outputs, fee."""
+        txid = txid.lower()
+        if not TXID_RE.fullmatch(txid):
+            return None
+        t = self.rpc("getrawtransaction", txid, 1)
+        vin, vin_total, coinbase = [], 0, False
+        for i in t["vin"]:
+            if "coinbase" in i:
+                coinbase = True
+                vin.append({"coinbase": i["coinbase"]})
+            else:
+                vin.append({"txid": i["txid"], "vout": i["vout"], "address": i.get("address"),
+                            "value": fmt(i["valueSat"]) if "valueSat" in i else None})
+                vin_total = None if vin_total is None or "valueSat" not in i else vin_total + i["valueSat"]
+        vout, vout_total = [], 0
+        for o in t["vout"]:
+            spk = o.get("scriptPubKey", {})
+            value = to_favils(o["value"])
+            vout_total += value
+            out = {"n": o["n"], "value": fmt(value), "type": spk.get("type", ""), "addresses": spk.get("addresses") or []}
+            if "spentTxId" in o:   # with -spentindex
+                out["spent_by"] = {"txid": o["spentTxId"], "input": o["spentIndex"], "height": o.get("spentHeight")}
+            vout.append(out)
+        height = t.get("height")
+        if height is None and t.get("blockhash"):
+            height = self.rpc("getblockheader", t["blockhash"])["height"]
+        return {"txid": t["txid"], "size": t["size"], "locktime": t.get("locktime"),
+                "blockhash": t.get("blockhash"), "height": height, "confirmations": t.get("confirmations", 0),
+                "time": t.get("blocktime", t.get("time")), "coinbase": coinbase, "vin": vin, "vout": vout,
+                "fee": None if coinbase or vin_total is None else fmt(vin_total - vout_total)}
+
     def tx(self, txid):
         t = self.rpc("getrawtransaction", txid, 1)
+        fee = None
+        if all("valueSat" in i for i in t["vin"]) and not any("coinbase" in i for i in t["vin"]):
+            fee = sum(i["valueSat"] for i in t["vin"]) - sum(to_favils(o["value"]) for o in t["vout"])
         ins = []
         for i in t["vin"]:
             if "coinbase" in i:
@@ -1008,11 +1172,45 @@ class Explorer:
         rows = [["Txid", "<span class=mono>%s</span>" % esc(t["txid"])],
                 ["Block", link("block", t["blockhash"]) if "blockhash" in t else "not yet in a block (mempool)"],
                 ["Confirmations", t.get("confirmations", 0)], ["Size", "%d bytes" % t["size"]]]
+        if fee is not None:
+            rows.append(["Fee", fmt(fee) + " NEMB"])
         body = ("<p class=eyebrow>Transaction</p><h1>Transaction</h1>" + kv(rows) +
                 "<section class=sec><div class=sh><h2>Inputs</h2></div>" + table(["Spends", "From"], ins) +
                 "</section><section class=sec><div class=sh><h2>Outputs</h2></div>" +
-                table(["#", "To", "NEMB"], outs, num=(2,)) + "</section>")
+                table(["#", "To", "NEMB"], outs, num=(2,)) + "</section>"
+                "<p class=tip>As JSON: <a href=/api/tx/%s>/api/tx/%s</a></p>" % (esc(t["txid"]), esc(t["txid"][:16]) + "…"))
         return page("Transaction", body, self.chain)
+
+    def richlist(self):
+        r = self.index.richlist()
+        head = ("<p class=eyebrow>Addresses</p><h1>Rich list</h1><p class=lead>The %d addresses with the largest "
+                "unspent balance. One person can use many addresses, and one address can belong to a pool or a "
+                "service that holds coins for many people, so this is a list of addresses, not of people.</p>"
+                % RICHLIST_SIZE)
+        if r["status"] != "ready":
+            body = head + ("<div class=warn><b>Still being built.</b> The explorer reads every block once to "
+                           "collect the unspent outputs: %d of %d blocks done (%.1f %%). Come back later.</div>"
+                           % (r["indexed_height"], r["height"], r["percent_done"]))
+            return page("Rich list", body, self.chain, "/richlist")
+        c = r["check"]
+        if c and c["match"]:
+            box = ("<div class=ok><b>Totals match.</b> The outputs counted here add up to %s NEMB, the same as the "
+                   "node's <span class=mono>gettxoutsetinfo</span> at block %d.</div>" % (c["explorer_total"], c["height"]))
+        elif c:
+            box = ("<div class=warn><b>Totals differ.</b> Explorer %s NEMB, node %s NEMB at block %d. The list may "
+                   "be wrong until this is fixed.</div>" % (c["explorer_total"], c["gettxoutsetinfo_total"], c["height"]))
+        else:
+            box = "<div class=tip>A new block arrived; the totals are compared again on the next load.</div>"
+        rows = [[t["rank"], link("address", t["address"]), t["balance"], "%.2f %%" % t["percent"],
+                 t["blocks_found"] or ""] for t in r["top"]]
+        body = (head + box + kv([["Addresses with a balance", r["addresses_with_balance"]],
+                                 ["Coins in outputs without a single address", r["without_address"] + " NEMB"],
+                                 ["Height", r["height"]]], num=(1,)) +
+                "<section class=sec>" + table(["#", "Address", "NEMB", "Share", "Blocks found"], rows,
+                                              num=(0, 2, 3, 4), wide=True) +
+                "<p class=tip>Blocks found: blocks whose reward went to the address, as on the front page. "
+                "As JSON: <a href=/api/richlist>/api/richlist</a>.</p></section>")
+        return page("Rich list", body, self.chain, "/richlist")
 
     def address_info(self, addr):
         """Balance and latest transactions of an address, without its whole history.
@@ -1168,6 +1366,10 @@ class Explorer:
             return {"address": arg, "balance": fmt(self.address_info(arg)["balance"])}
         if what == "status":
             return self.status()
+        if what == "tx":
+            return self.tx_data(arg)
+        if what == "richlist":
+            return self.index.richlist()
         if what == "recent":
             n = min(max(int(arg) if NUMBER_RE.fullmatch(arg) else 10, 1), 50)
             return [{"height": r[0], "hash": r[1], "time": r[2], "coinbase_tag": r[3], "payee": r[4]}
@@ -1262,6 +1464,8 @@ def make_handler(ex, cors_origin=None, static_files=None):
                     return self.send(200, ex.supply())
                 if parts == ["reorgs"]:
                     return self.send(200, ex.reorgs())
+                if parts == ["richlist"]:
+                    return self.send(200, ex.richlist())
                 if parts == ["network"]:
                     return self.send(200, ex.network())
                 if parts[0] == "search":
@@ -1322,6 +1526,7 @@ def main():
         while True:
             try:
                 index.sync()
+                index.utxo_backfill()
             except Exception as e:
                 print("sync: %s" % e, flush=True)
             time.sleep(args.poll)

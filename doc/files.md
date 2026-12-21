@@ -1,6 +1,6 @@
 
 * banlist.dat: stores the IPs/Subnets of banned nodes
-* raven.conf: contains configuration settings for ravend or raven-qt
+* nember.conf: contains configuration settings for nemberd or nember-qt ([nember-conf.md](nember-conf.md))
 * ravend.pid: stores the process id of ravend while running
 * blocks/blk000??.dat: block data (custom, 128 MiB per file); since 0.8.0
 * blocks/rev000??.dat; block undo data (custom); since 0.8.0 (format changed since pre-0.8)

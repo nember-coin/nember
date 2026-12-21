@@ -82,12 +82,14 @@ first, at most 200 ranges per lookup; it never loads an address's whole
 history at once.
 
 The rich list's table holds one row per unspent output (about 160,000 on
-mainnet in December 2026, a few tens of MB) plus spent outputs of the last 120
-blocks, so a chain reorganisation can be undone; a deeper one rebuilds the
+mainnet in December 2026; the index file grew from 8 to about 100 MB) plus
+spent outputs of the last 120 blocks, so a chain reorganisation can be undone; a deeper one rebuilds the
 table. New blocks are added as they are indexed. On an existing index the
-table is filled once from block 1, reading each block from the node again, at
-most 20 seconds per round between the checks for new blocks; until then
-`/richlist` shows its progress.
+table is filled once from block 1, reading each block from the node again, one
+call at a time, at most 20 seconds per round between the checks for new
+blocks; until then `/richlist` shows its progress. On mainnet at block 28,000
+this took about 4 minutes on a desktop CPU, and the node kept answering
+`getblocktemplate` in a few milliseconds meanwhile.
 
 Run
 ---

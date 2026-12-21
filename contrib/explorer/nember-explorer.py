@@ -652,11 +652,6 @@ def table(headers, rows, num=(), wide=False, cls=""):
     return "".join(out)
 
 
-def fmt_short(amount):
-    """A fmt() amount without trailing zeros in the decimals: 1250.50000000 -> 1250.5."""
-    return amount.rstrip("0").rstrip(".") if "." in amount else amount
-
-
 def kv(rows, num=()):
     """A two-column table of labels and values, without a header row."""
     return table(None, rows, num=num, cls="kv")
@@ -1206,7 +1201,7 @@ class Explorer:
                    "be wrong until this is fixed.</div>" % (c["explorer_total"], c["gettxoutsetinfo_total"], c["height"]))
         else:
             box = "<div class=tip>A new block arrived; the totals are compared again on the next load.</div>"
-        rows = [[t["rank"], link("address", t["address"]), fmt_short(t["balance"]), "%.2f %%" % t["percent"],
+        rows = [[t["rank"], link("address", t["address"]), t["balance"], "%.2f %%" % t["percent"],
                  t["blocks_found"] or ""] for t in r["top"]]
         body = (head + box + kv([["Addresses with a balance", r["addresses_with_balance"]],
                                  ["Coins in outputs without a single address", r["without_address"] + " NEMB"],

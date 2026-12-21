@@ -132,7 +132,8 @@ The Nember project does not pay listing fees or market makers. Nember started
 as a hobby project and has no budget for them. Exchanges and markets that would
 like to support Nember are warmly welcome to add NEMB on their own: the
 [exchange integration guide](https://nember.org/docs/exchange-integration/)
-has everything needed.
+has everything needed (short version:
+[doc/exchange-integration.md](doc/exchange-integration.md)).
 
 Using the wallet
 ----------------

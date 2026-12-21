@@ -156,10 +156,11 @@ Downloads for everything: <https://nember.org/download>
 Building and testing
 --------------------
 
-Until Nember's own build documentation is written, follow Ravencoin's guides in
-the [doc](doc) folder (for example [doc/build-unix.md](doc/build-unix.md)).
-Unit tests run with `make check`; functional tests with
-`test/functional/test_runner.py`.
+[doc/build-nember.md](doc/build-nember.md) shows how the release files are
+built: the same scripts as the automated builds, inside an `ubuntu:20.04`
+container. Unit tests run with `make check`; functional tests with
+`test/functional/test_runner.py`. The node's settings file is described in
+[doc/nember-conf.md](doc/nember-conf.md).
 
 Credits
 -------

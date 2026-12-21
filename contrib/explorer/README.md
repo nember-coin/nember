@@ -87,9 +87,12 @@ spent outputs of the last 120 blocks, so a chain reorganisation can be undone; a
 table. New blocks are added as they are indexed. On an existing index the
 table is filled once from block 1, reading each block from the node again, one
 call at a time, at most 20 seconds per round between the checks for new
-blocks; until then `/richlist` shows its progress. On mainnet at block 28,000
-this took about 4 minutes on a desktop CPU, and the node kept answering
-`getblocktemplate` in a few milliseconds meanwhile.
+blocks, and after each block resting three times as long as it took (big
+blocks are slow: the node holds its main lock while it decodes one). So the
+explorer works at most a quarter of the time and the node keeps serving a
+pool. Until the table is complete `/richlist` shows its progress. On mainnet
+at block 28,000 this takes roughly 15 minutes on a desktop CPU and 1-2 hours
+on a small 2-core server.
 
 Run
 ---

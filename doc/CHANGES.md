@@ -39,12 +39,12 @@ Entries
 - **What:** the node counts the block headers a peer sends that do not make
   the best header chain longer by as much work as they contain. After more
   than 4000 such headers (the count goes down by one a minute) the peer is
-  disconnected; an inbound peer is also banned for the usual time. After 100000 of them from
-  all peers since the start, the node ignores headers from inbound peers that
-  do not lead to a chain with more work than the best one. Headers, compact
-  blocks and full blocks all count. The options are `-maxpeersideheaders` and
-  `-maxsideheaders`; whitelisted and manually added peers are not
-  disconnected.
+  disconnected; an inbound peer is also banned for the usual time. After
+  100000 of them from all peers since the start, the node ignores headers
+  from inbound peers that do not lead to a chain with more work than the best
+  one. Headers, compact blocks and full blocks all count. The options are
+  `-maxpeersideheaders` and `-maxsideheaders`; whitelisted and manually added
+  peers are not disconnected.
 - **Why:** the node keeps every valid header in memory and on disk, also from
   chains that never become the best one. Before, a peer could add such headers
   without a limit after the last checkpoint. This is a limit and not the

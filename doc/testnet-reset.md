@@ -1,3 +1,8 @@
+> **For a private test network of your own.** This guide was written in November
+> 2026, before the mainnet started. No public testnet is running at the moment;
+> for quick tests use regtest (`nemberd -regtest`). To run a normal node see
+> [nember.org/docs/node](https://nember.org/docs/node/).
+
 Resetting the testnet
 =====================
 

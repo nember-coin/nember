@@ -1,3 +1,8 @@
+> **Original Ravencoin document, kept unchanged.** For Nember see the
+> [README](https://github.com/nember-coin/nember#readme),
+> [build guide](https://github.com/nember-coin/nember/blob/main/doc/build-nember.md)
+> and [nember.org/docs](https://nember.org/docs/).
+
 BIPs that are implemented by Ravencoin (up-to-date up to **v0.13.0**):
 
 * [`BIP 9`](https://github.com/bitcoin/bips/blob/master/bip-0009.mediawiki): The changes allowing multiple soft-forks to be deployed in parallel have been implemented since **v0.12.1**  ([PR #7575](https://github.com/bitcoin/bitcoin/pull/7575))

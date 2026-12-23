@@ -1,3 +1,8 @@
+> **Original Ravencoin document, kept unchanged.** For Nember see the
+> [README](https://github.com/nember-coin/nember#readme),
+> [build guide](https://github.com/nember-coin/nember/blob/main/doc/build-nember.md)
+> and [nember.org/docs](https://nember.org/docs/).
+
 # Rewards
 
 Rewards, also sometimes called dividends, provides a way to send tokenized assets or RVN to token holders.  This can be used to reward shareholders with profits (denominated in RVN), or to reward membership holders, or to reward those that contributed the most to a shared project and earned special tokens.  

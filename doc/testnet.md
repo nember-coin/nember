@@ -1,3 +1,8 @@
+> **For a private test network of your own.** This guide was written in November
+> 2026, before the mainnet started. No public testnet is running at the moment;
+> for quick tests use regtest (`nemberd -regtest`). To run a normal node see
+> [nember.org/docs/node](https://nember.org/docs/node/).
+
 Private testnet (stage 1)
 =========================
 
@@ -13,7 +18,7 @@ seeds. **No port is forwarded on the router** and RPC never leaves the machine.
 | Genesis | `00000074ff21c81acbf69c542b1c7168c983973c9c540d1d65582ce431345772` |
 | Addresses | start with `T` |
 
-New blocks need a KAWPOW GPU miner (stage 2). Until then the chain is only the
+New blocks need `nember-miner` and a GPU. Until then the chain is only the
 genesis block, which is enough to check that the nodes connect and agree.
 
 1. Get the builds
@@ -104,7 +109,7 @@ Both nodes must show:
 
 - `getconnectioncount` ≥ 1;
 - `getblockchaininfo` → `"chain": "test"` and the same `bestblockhash`
-  (the genesis hash above until stage 2 mining starts).
+  (the genesis hash above until mining starts).
 
 Security reminders
 ------------------

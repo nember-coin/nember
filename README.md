@@ -119,7 +119,6 @@ Nember is built to be easy to support:
   Container Registry: `docker pull ghcr.io/nember-coin/nember:4.8.8`. It is
   the same image as the `nember-node-docker.tar.gz` file of the release; pin
   a version tag, not `latest`.
-
 - **Confirmations.** Wait for at least **60 confirmations** before crediting
   deposits. Well-connected nodes refuse reorganisations of 60 blocks or more;
   see [doc/reorg-protection.md](doc/reorg-protection.md).

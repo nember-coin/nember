@@ -32,7 +32,7 @@ In short
 | Explorer | <https://explorer.nember.org> (`/tx/TXID`, `/address/ADDRESS`, `/block/HEIGHT`) |
 | Machine-readable facts | <https://nember.org/coin.json> |
 
-There is no public testnet. Test on regtest (`nemberd -regtest`), a private
+There is no public testnet at the moment. Test on regtest (`nemberd -regtest`), a private
 network on your own machine.
 
 Run the node
@@ -88,7 +88,19 @@ Security
 --------
 
 - Well-connected nodes refuse reorganisations of 60 blocks or more; see
-  [reorg-protection.md](reorg-protection.md).
+  [reorg-protection.md](reorg-protection.md). Fewer than 60 confirmations are
+  not protected by this rule.
+- Nember is a young network with a small hashrate, so 60 confirmations is the
+  minimum. Ask for more for large deposits, and raise the number for a while if
+  the network hashrate or difficulty jumps suddenly.
+- Pause deposits and withdrawals and check your node if it stops at a height
+  other than the explorer's, if `getconnectioncount` drops below 4, if
+  `listsinceblock` reports a non-empty `removed` list, or while the project has
+  announced an incident ([SECURITY.md](../SECURITY.md), "If something goes
+  wrong").
+- Watch the [releases](https://github.com/nember-coin/nember/releases) of this
+  repository (Watch, Custom, Releases). Only the latest release is supported,
+  and its notes say when it contains security fixes.
 - Seen reorganisations are listed at <https://explorer.nember.org/api/reorgs>;
   network status at <https://status.nember.org>.
 - Keep only a small balance in the hot wallet and the rest in a cold wallet on
@@ -98,6 +110,6 @@ Security
 - Changes to the mining algorithm follow
   [ALGORITHM-POLICY.md](ALGORITHM-POLICY.md): normally announced at least
   four weeks ahead (two weeks if specialised hardware is already mining) and
-  run on the testnet first.
+  run first on a public testnet opened for it.
 
 Contact: `contact@nember.org`

@@ -16,6 +16,24 @@ Base
 Entries
 -------
 
+### 20. Checkpoint and minimum chain work at block 30000 (v4.8.9, 2026-12)
+
+- **What:** mainnet checkpoint at block 30000
+  (`0000000000df9c6b5e303659b1edb0720b3a249b084d2f5cbd819ef9f620531f`),
+  `nMinimumChainWork` set to the chain work at that block
+  (`0x83a8462247141`), `defaultAssumeValid` set to that block, and
+  `chainTxData` updated (2 808 045 transactions up to that block, 0.0299
+  transactions per second over the 2880 blocks before it). The values were
+  read from four nodes on three machines and agree. The checkpoints at blocks
+  5000, 10000 and 20000 stay.
+- **Why:** the usual step before each release, as in entry 15.
+- **Consensus impact:** nodes refuse any chain that does not contain block
+  30000 with the hash above. Block 30000 was more than 1000 blocks deep when
+  it was chosen, far below the 60-block reorganisation limit, so the real
+  chain is not affected. Nodes with and without this change stay on the same
+  chain.
+- **Testing:** unit tests, functional tests and a sync of mainnet from zero.
+
 ### 19. Limit on side chain headers (2026-12)
 
 - **What:** the node counts the block headers a peer sends that do not make

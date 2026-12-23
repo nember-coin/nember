@@ -69,8 +69,10 @@ Verifying releases
 Every release file comes with a SHA256 checksum. Compare the checksum of your
 download with the published one before running it.
 
-The checksum list `SHA256SUMS` of every release is signed with the Nember
-release key. The signature is the `SHA256SUMS.asc` file next to it.
+Since Nember Core 4.8.6 the checksum list `SHA256SUMS` of every release in this
+repository is signed with the Nember release key. The signature is the
+`SHA256SUMS.asc` file next to it. A matching checksum shows that your file is
+the one the project published.
 
     Key:         Nember Releases <contact@nember.org> (ed25519)
     Fingerprint: AA67 DC55 D447 A017 DAD4  B7F8 23C2 0160 0D6C 94C0

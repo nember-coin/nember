@@ -60,7 +60,7 @@ What it means
 
 - **Up to 59 blocks it does nothing.** A payment with fewer than 60
   confirmations can be reversed by anyone with more hash power. Confirmation
-  advice for exchanges (stage 5) must start from 60, and the receiving node
+  advice for exchanges must start from 60, and the receiving node
   must have well over 4 connections.
 - **From 60 blocks a well-connected node cannot be made to undo history.** An
   attacker must win inside the first hour, in public view of the explorer's

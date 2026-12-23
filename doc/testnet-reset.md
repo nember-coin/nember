@@ -70,11 +70,11 @@ Copy-Item "$d\$old\wallet.dat" "$d\testnet1\"
 
    Later starts need no extra option.
 
-3. Unraid node (Docker)
+3. Server node (Docker)
 -----------------------
 
 ```sh
-# on the Unraid console
+# on the server
 cd /mnt/user/appdata
 sha256sum -c nember-node-docker.tar.gz.sha256sum
 docker stop nember-testnet && docker rm nember-testnet
@@ -113,7 +113,7 @@ nember-cli getnetworkinfo        # "subversion" is the new version
 nember-cli getwalletinfo         # "balance": 0, your addresses are still there
 ```
 
-On Windows, run these from `C:\Nember\nember-<new-version>\bin`; on Unraid, as
+On Windows, run these from `C:\Nember\nember-<new-version>\bin`; on the server, as
 `docker exec nember-testnet nember-cli -datadir=/data …`.
 
 After mining a few blocks, both nodes must show the same `bestblockhash`. For

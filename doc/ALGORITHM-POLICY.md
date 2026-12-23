@@ -12,8 +12,9 @@ and never one person's private decision.
 No algorithm can be ASIC-proof forever. What a GPU coin can do is make
 specialized hardware unprofitable to build and be ready to make it worthless
 quickly. Monero changed its algorithm every six months in 2018–2019 and then
-moved to RandomX; Ravencoin left X16R for KAWPOW in 2020 after FPGAs appeared.
-Both showed that a credible, announced commitment keeps hardware makers away.
+moved to RandomX; Ravencoin moved from X16R to X16Rv2 in 2019 and to KAWPOW
+in 2020 after specialized hardware appeared. Both show that such hardware can
+come back after a change, so a project has to be ready to act again.
 
 1. What EmberPow is
 -------------------
@@ -62,7 +63,7 @@ issue. Suspicion alone is not enough for a fork; the evidence is shown.
 2. **Public notice:** at least **4 weeks** before activation (at least
    **2 weeks** if specialized hardware is already mining). The notice states
    the evidence, the change and the activation block height.
-3. **Testnet first:** the change runs on the public testnet with test vectors
+3. **Testnet first:** the change runs on a public testnet, opened for it, with test vectors
    in the node and the miner before mainnet.
 4. **Activation by block height,** announced to pools and exchanges with the
    new miner release and its checksums.

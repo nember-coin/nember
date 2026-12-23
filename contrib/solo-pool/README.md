@@ -13,8 +13,9 @@ nemberd (RPC, localhost only) <-> nember-solo-pool (stratum 16364) <-> GPU miner
   (block subsidy + transaction fees) to that address.
 - The pool has **no wallet, no keys and no balances**. Coins never pass
   through it, so there is nothing to pay out and nothing to lose.
-- The node checks every block. A mistake in the pool can only get a block
-  rejected; it cannot pay the wrong person.
+- The node checks every block and rejects one that pays more than the rules
+  allow. Who is paid is set by this code: the address the miner logged in
+  with. Anyone can check it on the block explorer.
 - Pool fee: none. The coinbase carries a tag, `/nember-solo/` unless
   `--coinbase-tag` sets another one, so anyone can count on a block explorer
   how many blocks the pool finds. If you run a public pool, give it its own
@@ -111,14 +112,14 @@ In Docker or on Unraid, the node image can run the pool next to the node:
 set `NEMBER_SOLO_POOL=yes` and publish port 16364 (see
 `contrib/docker/README.md` and the Unraid template `contrib/unraid/`).
 
-Never open the node's RPC port to the network. In the private testnet, do not
+Never open the node's RPC port to the network. On a home network, do not
 forward the stratum port on the router either.
 
 3. Start a miner
 ----------------
 
 ```sh
-kawpowminer -U -P stratum+tcp://YOUR_ADDRESS.rig1@POOL_HOST:16364
+nember-miner -U -P stratum+tcp://YOUR_ADDRESS.rig1@POOL_HOST:16364
 ```
 
 `YOUR_ADDRESS` is where the rewards go; `.rig1` is an optional worker name.

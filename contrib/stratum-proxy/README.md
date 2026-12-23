@@ -59,7 +59,7 @@ message longer than 4 KiB closes the connection.
 ------------------
 
 ```sh
-kawpowminer -U -P stratum+tcp://nember@127.0.0.1:16363
+nember-miner -U -P stratum+tcp://nember@127.0.0.1:16363
 ```
 
 Use `stratum+tcp://` exactly: the proxy speaks the plain stratum flavour and

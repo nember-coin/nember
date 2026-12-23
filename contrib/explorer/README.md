@@ -119,5 +119,4 @@ as well, it gets `--pool-stats` for the pool's file automatically.
 
 Python's built-in web server is not made for the open internet. On a public
 server, put a web server with HTTPS and request limits (Caddy, nginx) in
-front of it. During the private testnet: home network only, no router port
-forwarding.
+front of it. On a home network, do not forward its port on the router.

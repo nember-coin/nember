@@ -72,8 +72,11 @@ Deposits and withdrawals
 
 - New address per user: `getnewaddress` **without a label**. A label puts the
   address in the old account system, and a later `sendmany` can then fail.
-- Find payments with `listsinceblock LAST_BLOCK_HASH 60`; never credit
-  transactions listed under `removed`.
+- Find payments with `listsinceblock LAST_BLOCK_HASH 60`; the first time with an
+  empty hash (`listsinceblock "" 60`). Credit each `(txid, vout)` only once. A
+  non-empty `removed` list means a very deep reorganisation: stop and check.
+- Block rewards mined straight to a deposit address show as `immature` and
+  then `generate`, never as `receive`.
 - Check withdrawal addresses with `validateaddress`. Ravencoin and testnet
   addresses are refused.
 - Send with `sendtoaddress` or `sendmany ""`. Fees are low: about 0.01 NEMB per

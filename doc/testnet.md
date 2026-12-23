@@ -1,9 +1,9 @@
 Private testnet (stage 1)
 =========================
 
-Two nodes on the same home network: one in Docker on an Unraid server, one on
-a Windows PC. They are connected by hand (`addnode`); Nember has no DNS seeds
-yet. **No port is forwarded on the router** and RPC never leaves the machine.
+Two nodes on the same local network: one in Docker on a LAN server, one on
+a Windows PC. They are connected by hand (`addnode`); the testnet has no DNS
+seeds. **No port is forwarded on the router** and RPC never leaves the machine.
 
 | | Testnet |
 | --- | --- |
@@ -21,16 +21,16 @@ genesis block, which is enough to check that the nodes connect and agree.
 
 From the latest successful **Build** run on `main` (GitHub → Actions), download:
 
-- `nember-docker` → `nember-node-docker.tar.gz` (Unraid)
+- `nember-docker` → `nember-node-docker.tar.gz` (server)
 - `nember-windows` → `nember-<version>-win64.zip` (Windows)
 
 Check each file against its `.sha256sum`.
 
-2. Unraid node (Docker)
+2. Server node (Docker)
 -----------------------
 
 ```sh
-# on the Unraid console
+# on the server
 sha256sum -c nember-node-docker.tar.gz.sha256sum
 docker load -i nember-node-docker.tar.gz           # gives nember-node:latest
 mkdir -p /mnt/user/appdata/nember-testnet
@@ -51,8 +51,8 @@ addnode=192.168.1.20:16362
 Then Docker → Add Container → Template **nember-testnet** → Apply. The template
 limits the node to 2 CPU cores and 2 GB RAM and publishes only port 16362.
 
-If Unraid refuses because it cannot download `nember-node:latest` (the image is
-only loaded locally, it is not on a registry), start it from the console:
+If the server refuses because it cannot download `nember-node:latest` (the image is
+only loaded locally under this name), start it from the console:
 
 ```sh
 docker run -d --name nember-testnet --restart unless-stopped \
@@ -79,7 +79,7 @@ docker exec nember-testnet nember-cli -datadir=/data getpeerinfo
    testnet=1
    server=1
    listen=1
-   # the Unraid server on your home network
+   # the LAN server
    addnode=192.168.1.10:16362
    ```
 
@@ -114,7 +114,7 @@ Security reminders
 - The testnet wallet has no value, but treat its keys as if it had: back up the
   data folder, never share it.
 - Stop the node with `nember-cli stop` (Windows) or by stopping the container
-  (Unraid); both shut down cleanly.
+  (server); both shut down cleanly.
 
 Resetting the chain
 -------------------

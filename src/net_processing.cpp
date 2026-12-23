@@ -3680,8 +3680,11 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
                 // No reason to drain out at many times the network's capacity,
                 // especially since we have many peers and some will draw much shorter delays.
                 unsigned int nRelayedTransactions = 0;
+                // Send more at a time when the queue is long, so that it cannot keep growing
+                // and make the sorting above slow (as in bitcoin/bitcoin#27610).
+                const size_t nBroadcastMax = std::min<size_t>(INVENTORY_BROADCAST_MAX + (pto->setInventoryTxToSend.size() / 1000) * 5, 1000);
                 LOCK(pto->cs_filter);
-                while (!vInvTx.empty() && nRelayedTransactions < INVENTORY_BROADCAST_MAX) {
+                while (!vInvTx.empty() && nRelayedTransactions < nBroadcastMax) {
                     // Fetch the top element from the heap
                     std::pop_heap(vInvTx.begin(), vInvTx.end(), compareInvMempoolOrder);
                     std::set<uint256>::iterator it = vInvTx.back();

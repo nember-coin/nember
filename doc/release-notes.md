@@ -1,3 +1,8 @@
+> **Original Ravencoin document, kept unchanged.** For Nember see the
+> [README](https://github.com/nember-coin/nember#readme),
+> [build guide](https://github.com/nember-coin/nember/blob/main/doc/build-nember.md)
+> and [nember.org/docs](https://nember.org/docs/).
+
 (note: this is a temporary file, to be added-to by anybody, and moved to
 release-notes at release time)
 

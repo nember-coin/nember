@@ -13,7 +13,7 @@ docker load -i nember-node-docker.tar.gz
 docker run -d --name nember-node \
   --cpus 2 --memory 2g \
   -v /mnt/user/appdata/nember:/data \
-  -p 16362:16362 \
+  -p 6362:6362 \
   nember-node:latest
 ```
 
@@ -33,7 +33,7 @@ default. To run it next to the node in the same container:
 docker run -d --name nember-node \
   --cpus 2 --memory 2g \
   -v /mnt/user/appdata/nember:/data \
-  -p 16362:16362 -p 16364:16364 \
+  -p 6362:6362 -p 6364:6364 \
   -e NEMBER_SOLO_POOL=yes \
   nember-node:latest
 ```
@@ -68,7 +68,7 @@ docker run -d --name nember-node ... -p 16365:16365 -e NEMBER_EXPLORER=yes nembe
 testnet=1
 server=1
 listen=1
-# Connect to your other node manually (stage 1, no DNS seeds):
+# Connect to your other node manually (the testnet has no DNS seeds):
 # addnode=192.168.1.20:16362
 ```
 

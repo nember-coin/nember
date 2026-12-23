@@ -33,7 +33,8 @@ Safety rules (they hold for the whole private testnet):
 1. Get the image
 ----------------
 
-The image is not on a public registry yet. Every build of the `nember`
+Release images are on the GitHub Container Registry
+(`docker pull ghcr.io/nember-coin/nember:4.8.8`). Every build of the `nember`
 repository produces it as the artifact **`nember-docker`**, which contains
 `nember-node-docker.tar.gz` (about 80 MB).
 
@@ -86,8 +87,8 @@ listen=1
 addnode=192.168.1.20:16362
 ```
 
-`testnet=1` is required: without it the node starts on mainnet, which has not
-been launched. There are no DNS seeds yet, so `addnode` is how the nodes find
+`testnet=1` is required: without it the node starts on mainnet. The
+testnet has no DNS seeds, so `addnode` is how the nodes find
 each other. Then:
 
 ```sh
@@ -148,7 +149,7 @@ Start a miner (on the server or any computer at home) with **your own testnet
 address** (it starts with `T`) as the user name:
 
 ```sh
-kawpowminer -U -P stratum+tcp://YOUR_ADDRESS.rig1@192.168.1.10:16364
+nember-miner -U -P stratum+tcp://YOUR_ADDRESS.rig1@192.168.1.10:16364
 ```
 
 Use `nember-miner` (EmberPow); an unmodified KAWPOW miner produces wrong

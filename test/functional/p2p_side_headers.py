@@ -21,8 +21,8 @@ from test_framework.mininode import NodeConn, NodeConnCB, NetworkThread, mininod
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, connect_nodes, disconnect_nodes, p2p_port, sync_blocks, wait_until
 
-PEER_LIMIT = 60
-TOTAL_LIMIT = 200
+PEER_LIMIT = 70
+TOTAL_LIMIT = 270
 BASE = 20
 
 
@@ -51,11 +51,16 @@ class SideHeadersTest(RavenTestFramework):
         self.extra_args = [["-maxpeersideheaders=%d" % PEER_LIMIT, "-maxsideheaders=%d" % TOTAL_LIMIT, "-debug=net"], [], []]
 
     def setup_network(self):
+        self.network_thread = None
         self.setup_nodes()
 
     def peer(self):
         peer = Peer()
         peer.add_connection(NodeConn("127.0.0.1", p2p_port(0), self.nodes[0], peer))
+        # The network thread ends when the last connection closes.
+        if self.network_thread is None or not self.network_thread.is_alive():
+            self.network_thread = NetworkThread()
+            self.network_thread.start()
         peer.wait_for_verack()
         return peer
 
@@ -94,8 +99,6 @@ class SideHeadersTest(RavenTestFramework):
         best = victim.getbestblockhash()
 
         first = self.peer()
-        NetworkThread().start()
-        first.wait_for_verack()
 
         self.log.info("A peer with a few side headers stays connected")
         branch = self.branch(25)
@@ -115,13 +118,29 @@ class SideHeadersTest(RavenTestFramework):
 
         self.log.info("Unrequested full blocks count as well")
         blocks = self.peer()
-        for h in self.branch(29) + self.branch(29) + self.branch(5):
+        for h in self.branch(29) + self.branch(29) + self.branch(15):
             if not blocks.closed:
                 try:
                     blocks.send_message(Raw(b"block", bytes.fromhex(maker.getblock(h, False))))
                 except IOError:
                     break
         self.wait_closed(blocks)
+
+        self.log.info("Compact blocks count as well")
+        compact = self.peer()
+        for h in self.branch(29) + self.branch(29) + self.branch(15):
+            if not compact.closed:
+                header = maker.getblockheader(h, False)
+                block = maker.getblock(h, False)
+                assert block.startswith(header + "01")  # only the coinbase
+                coinbase = bytes.fromhex(block[len(header) + 2:])
+                # header, nonce, no short ids, one prefilled transaction at index 0
+                data = bytes.fromhex(header) + bytes(8) + b"\x00\x01\x00" + coinbase
+                try:
+                    compact.send_message(Raw(b"cmpctblock", data))
+                except IOError:
+                    break
+        self.wait_closed(compact)
 
         self.log.info("Branches that are each one block longer than the best chain count, too")
         longer = self.peer()

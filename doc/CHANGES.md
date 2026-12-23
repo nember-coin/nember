@@ -16,6 +16,20 @@ Base
 Entries
 -------
 
+### 16. One getheaders reply per inv message (2026-12)
+
+- **What:** `net_processing.cpp` answers an `inv` message with at most one
+  `getheaders`, for the last unknown block in it, instead of one for every
+  unknown block. This is Bitcoin Core's fix (pull request
+  bitcoin/bitcoin#18962, released in Bitcoin Core 0.20).
+- **Why:** CVE-2024-52915. One `inv` may list 50000 blocks, and each made-up
+  hash got its own reply of up to about 1 kB. A peer that did not read the
+  replies made the node hold them in memory, about 50 MB per connection.
+- **Consensus impact:** none. Block validity rules and the network protocol
+  are the same, and nodes with and without this change stay on the same chain.
+- **Testing:** the new `p2p_inv_getheaders.py` fails without the change and
+  passes with it; unit tests and the functional tests in the pull request.
+
 ### 15. Checkpoint and minimum chain work at block 20000 (v4.8.7, 2026-12)
 
 - **What:** mainnet checkpoint at block 20000

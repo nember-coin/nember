@@ -60,8 +60,8 @@ static const unsigned int MAX_ADDR_TO_SEND = 1000;
 static const double MAX_ADDR_RATE_PER_SECOND = 0.1;
 /** Cap of the address token bucket; a GETADDR reply of MAX_ADDR_TO_SEND fits. */
 static const size_t MAX_ADDR_PROCESSING_TOKEN_BUCKET = MAX_ADDR_TO_SEND;
-/** Maximum length of incoming protocol messages (no message over 4 MB is currently acceptable). */
-static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 4 * 1000 * 1000;
+/** Maximum length of incoming protocol messages. */
+static const unsigned int MAX_PROTOCOL_MESSAGE_LENGTH = 8500 * 1000;
 /** Maximum length of strSubVer in `version` message */
 static const unsigned int MAX_SUBVERSION_LENGTH = 256;
 /** Maximum number of automatic outgoing nodes */

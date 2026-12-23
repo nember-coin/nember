@@ -16,6 +16,13 @@ Base
 Entries
 -------
 
+### 17. Larger limit for incoming messages (2026-12)
+
+- **What:** `MAX_PROTOCOL_MESSAGE_LENGTH` in `net.h` is 8,500,000 bytes
+  instead of 4,000,000.
+- **Consensus impact:** none. Block validity rules are the same.
+- **Testing:** two nodes on regtest; unit tests.
+
 ### 16. One getheaders reply per inv message (2026-12)
 
 - **What:** `net_processing.cpp` answers an `inv` message with at most one

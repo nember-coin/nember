@@ -98,6 +98,7 @@ class ReorgAttackTest(RavenTestFramework):
     def run_test(self):
         attacker = self.nodes[ATTACKER]
         attacker.generate(130)  # coins to double-spend
+        sync_blocks(self.nodes)  # mining while blocks still arrive can give a block the wrong height
         self.nodes[1].generate(20)
         sync_blocks(self.nodes)
 

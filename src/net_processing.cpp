@@ -1998,6 +1998,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
     else if (strCommand == NetMsgType::GETASSETDATA)
     {
+        // Assets are disabled on this chain, so there is nothing to look up.
+        if (!AreAssetsDeployed()) {
+            LogPrint(BCLog::NET, "Ignoring getassetdata from peer=%d because assets are not active\n", pfrom->GetId());
+            return true;
+        }
+
         if (IsInitialBlockDownload()) {
             LogPrint(BCLog::NET, "Ignoring getassetdata from peer=%d because node is in initial block download\n", pfrom->GetId());
             return true;

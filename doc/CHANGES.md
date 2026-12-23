@@ -16,6 +16,27 @@ Base
 Entries
 -------
 
+### 18. Small robustness fixes (2026-12)
+
+- **What:**
+  - `getassetdata` requests are ignored, because assets are not active on this
+    chain. Before, the node looked every requested name up.
+  - Log messages that a peer can cause again and again are written only with
+    `-debug=net`, and request addresses in the HTTP debug log are cleaned and
+    shortened (CVE-2018-20586).
+  - On 64-bit Linux the node uses at most two memory arenas of the C library
+    and so gives memory back after large RPC replies. The environment variable
+    `MALLOC_ARENA_MAX` still overrides this.
+  - When many transactions wait to be announced, more are announced at a time
+    (as in bitcoin/bitcoin#27610).
+  - Transactions of 64 bytes or less are not relayed or mined
+    (CVE-2017-12842, as in Bitcoin Core).
+  - `-peerbloomfilters` is off by default, as in Bitcoin Core since 0.19.
+- **Consensus impact:** none. The transaction size rule is a relay and mining
+  policy: a block that contains such a transaction is still valid.
+- **Testing:** the new `p2p_getassetdata.py`; unit tests and all functional
+  tests on a node with and without these changes.
+
 ### 17. Larger limit for incoming messages (2026-12)
 
 - **What:** `MAX_PROTOCOL_MESSAGE_LENGTH` in `net.h` is 8,500,000 bytes

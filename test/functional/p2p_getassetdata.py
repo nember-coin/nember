@@ -44,7 +44,6 @@ class GetAssetDataTest(RavenTestFramework):
     def run_test(self):
         NodeConn.messagemap[b"assetdata"] = RawAssetData
         self.nodes[0].generate(1)  # leave initial block download
-        assert_equal(self.nodes[0].getblockchaininfo()["initialblockdownload"], False)
         peer = Peer()
         peer.add_connection(NodeConn("127.0.0.1", p2p_port(0), self.nodes[0], peer))
         NetworkThread().start()

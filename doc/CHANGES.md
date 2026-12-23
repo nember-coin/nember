@@ -37,9 +37,9 @@ Entries
 ### 19. Limit on side chain headers (2026-12)
 
 - **What:** the node counts the block headers a peer sends that do not make
-  the best header chain longer by as much work as they contain. At 4000 such
-  headers (the count goes down by one a minute) the peer is disconnected; an
-  inbound peer is also banned for the usual time. After 100000 of them from
+  the best header chain longer by as much work as they contain. After more
+  than 4000 such headers (the count goes down by one a minute) the peer is
+  disconnected; an inbound peer is also banned for the usual time. After 100000 of them from
   all peers since the start, the node ignores headers from inbound peers that
   do not lead to a chain with more work than the best one. Headers, compact
   blocks and full blocks all count. The options are `-maxpeersideheaders` and
@@ -50,7 +50,9 @@ Entries
   without a limit after the last checkpoint. This is a limit and not the
   complete solution of Bitcoin Core 24.0 (bitcoin/bitcoin#25717).
 - **Consensus impact:** none. Block validity rules are the same, and a chain
-  with more work is still accepted from every peer.
+  with more work is still accepted. Once the total limit is reached, an
+  inbound peer has to show more work within one message (up to 2000 headers);
+  peers the node chose itself can still send a longer chain in several steps.
 - **Testing:** the new `p2p_side_headers.py` fails without the change and
   passes with it.
 
@@ -59,7 +61,7 @@ Entries
 - **What:**
   - `getassetdata` requests are ignored, because assets are not active on this
     chain. Before, the node looked every requested name up.
-  - Log messages that a peer can cause again and again are written only with
+  - Several log messages that a peer can repeat are written only with
     `-debug=net`, and request addresses in the HTTP debug log are cleaned and
     shortened (CVE-2018-20586).
   - On 64-bit Linux the node uses at most two memory arenas of the C library

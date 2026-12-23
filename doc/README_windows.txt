@@ -1,23 +1,21 @@
-Raven Core
-=============
+Nember Core
+===========
 
-Intro
------
-Raven is a free open source peer-to-peer electronic cash system that is
-completely decentralized, without the need for a central server or trusted
-parties.  Users hold the crypto keys to their own money and transact directly
-with each other, with the help of a P2P network to check for double-spending.
+Nember Core is the node and wallet for the Nember (NEMB) network.
 
+Start: run nember-qt.exe (the wallet window). The command-line programs
+nemberd.exe and nember-cli.exe are in the "daemon" folder of the installed
+program, or next to nember-qt.exe in the zip package.
 
-Setup
------
-Unpack the files into a directory and run raven-qt.exe.
+The first start downloads the whole block chain and checks it. How long that
+takes depends on your computer and internet connection.
 
-Raven Core is the original Raven client and it builds the backbone of the network.
-However, it downloads and stores the entire history of Raven transactions;
-depending on the speed of your computer and network connection, the synchronization
-process can take anywhere from a few hours to a day or more.
+Back up your wallet and keep the passphrase and recovery words offline. Nobody
+from the Nember project will ever ask for them.
 
-See the raven wiki at:
-  https://raven.wiki/wiki/Ravencoin_Wiki
-for more help and information.
+Guides:    https://nember.org/docs/
+Downloads: https://github.com/nember-coin/nember/releases
+Security:  https://nember.org/docs/security/
+
+Nember Core is released under the MIT license (COPYING.txt). It is based on
+Ravencoin Core and Bitcoin Core.

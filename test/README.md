@@ -1,3 +1,8 @@
+> **Original Ravencoin document, kept unchanged.** For Nember see the
+> [README](https://github.com/nember-coin/nember#readme),
+> [build guide](https://github.com/nember-coin/nember/blob/main/doc/build-nember.md)
+> and [nember.org/docs](https://nember.org/docs/).
+
 This directory contains integration tests that test ravend and its
 utilities in their entirety. It does not contain unit tests, which
 can be found in [/src/test](/src/test), [/src/wallet/test](/src/wallet/test),

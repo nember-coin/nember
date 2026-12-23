@@ -1,3 +1,8 @@
+> **Original Ravencoin document, kept unchanged.** For Nember see the
+> [README](https://github.com/nember-coin/nember#readme),
+> [build guide](https://github.com/nember-coin/nember/blob/main/doc/build-nember.md)
+> and [nember.org/docs](https://nember.org/docs/).
+
 UNIX/LINUX BUILD NOTES
 ====================
 Some notes on how to build Raven Core in *nix.

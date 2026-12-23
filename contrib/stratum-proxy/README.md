@@ -1,10 +1,10 @@
 Nember stratum proxy
 ====================
 
-Solo mining with a KAWPOW GPU miner on your own node:
+Solo mining with `nember-miner` (EmberPow) on your own node:
 
 ```
-nemberd (RPC 16361) <-> nember-stratum-proxy (16363) <-> kawpowminer
+nemberd (RPC 16361) <-> nember-stratum-proxy (16363) <-> nember-miner
 ```
 
 The node builds every block itself and pays the reward to its

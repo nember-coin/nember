@@ -7,7 +7,8 @@ pool next to it. The node uses CPU and a little memory only; it does not mine.
 GPU miners (on the server or on other computers at home) can mine through the
 solo pool.
 
-Testnet coins have no value.
+Testnet coins have no value. No public testnet is running at the moment, so
+the testnet part is for a private test network of your own.
 
 For a **mainnet** node use [`nember-mainnet.xml`](nember-mainnet.xml); the
 steps are the same, the differences are in [Mainnet](#mainnet) at the end.

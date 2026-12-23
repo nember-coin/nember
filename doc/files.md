@@ -1,3 +1,8 @@
+> **Original Ravencoin document, kept with small changes.** For Nember see the
+> [README](https://github.com/nember-coin/nember#readme),
+> [build guide](https://github.com/nember-coin/nember/blob/main/doc/build-nember.md)
+> and [nember.org/docs](https://nember.org/docs/).
+
 
 * banlist.dat: stores the IPs/Subnets of banned nodes
 * nember.conf: contains configuration settings for nemberd or nember-qt ([nember-conf.md](nember-conf.md))

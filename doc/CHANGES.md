@@ -16,6 +16,88 @@ Base
 Entries
 -------
 
+### 20. Checkpoint and minimum chain work at block 30000 (v4.8.9, 2026-12)
+
+- **What:** mainnet checkpoint at block 30000
+  (`0000000000df9c6b5e303659b1edb0720b3a249b084d2f5cbd819ef9f620531f`),
+  `nMinimumChainWork` set to the chain work at that block
+  (`0x83a8462247141`), `defaultAssumeValid` set to that block, and
+  `chainTxData` updated (2 808 045 transactions up to that block, 0.0299
+  transactions per second over the 2880 blocks before it). The values were
+  read from four nodes on three machines and agree. The checkpoints at blocks
+  5000, 10000 and 20000 stay.
+- **Why:** the usual step before each release, as in entry 15.
+- **Consensus impact:** nodes refuse any chain that does not contain block
+  30000 with the hash above. Block 30000 was more than 1000 blocks deep when
+  it was chosen, far below the 60-block reorganisation limit, so the real
+  chain is not affected. Nodes with and without this change stay on the same
+  chain.
+- **Testing:** unit tests, functional tests and a sync of mainnet from zero.
+
+### 19. Limit on side chain headers (2026-12)
+
+- **What:** the node counts the block headers a peer sends that do not make
+  the best header chain longer by as much work as they contain. After more
+  than 4000 such headers (the count goes down by one a minute) the peer is
+  disconnected; an inbound peer is also banned for the usual time. After
+  100000 of them from all peers since the start, the node ignores headers
+  from inbound peers that do not lead to a chain with more work than the best
+  one. Headers, compact blocks and full blocks all count. The options are
+  `-maxpeersideheaders` and `-maxsideheaders`; whitelisted and manually added
+  peers are not disconnected.
+- **Why:** the node keeps every valid header in memory and on disk, also from
+  chains that never become the best one. Before, a peer could add such headers
+  without a limit after the last checkpoint. This is a limit and not the
+  complete solution of Bitcoin Core 24.0 (bitcoin/bitcoin#25717).
+- **Consensus impact:** none. Block validity rules are the same, and a chain
+  with more work is still accepted. Once the total limit is reached, an
+  inbound peer has to show more work within one message (up to 2000 headers);
+  peers the node chose itself can still send a longer chain in several steps.
+- **Testing:** the new `p2p_side_headers.py` fails without the change and
+  passes with it.
+
+### 18. Small robustness fixes (2026-12)
+
+- **What:**
+  - `getassetdata` requests are ignored, because assets are not active on this
+    chain. Before, the node looked every requested name up.
+  - Several log messages that a peer can repeat are written only with
+    `-debug=net`, and request addresses in the HTTP debug log are cleaned and
+    shortened (CVE-2018-20586).
+  - On 64-bit Linux the node uses at most two memory arenas of the C library
+    and so gives memory back after large RPC replies. The environment variable
+    `MALLOC_ARENA_MAX` still overrides this.
+  - When many transactions wait to be announced, more are announced at a time
+    (as in bitcoin/bitcoin#27610).
+  - Transactions of 64 bytes or less are not relayed or mined
+    (CVE-2017-12842, as in Bitcoin Core).
+  - `-peerbloomfilters` is off by default, as in Bitcoin Core since 0.19.
+- **Consensus impact:** none. The transaction size rule is a relay and mining
+  policy: a block that contains such a transaction is still valid.
+- **Testing:** the new `p2p_getassetdata.py`; unit tests and all functional
+  tests on a node with and without these changes.
+
+### 17. Larger limit for incoming messages (2026-12)
+
+- **What:** `MAX_PROTOCOL_MESSAGE_LENGTH` in `net.h` is 8,500,000 bytes
+  instead of 4,000,000.
+- **Consensus impact:** none. Block validity rules are the same.
+- **Testing:** two nodes on regtest; unit tests.
+
+### 16. One getheaders reply per inv message (2026-12)
+
+- **What:** `net_processing.cpp` answers an `inv` message with at most one
+  `getheaders`, for the last unknown block in it, instead of one for every
+  unknown block. This is Bitcoin Core's fix (pull request
+  bitcoin/bitcoin#18962, released in Bitcoin Core 0.20).
+- **Why:** CVE-2024-52915. One `inv` may list 50000 blocks, and each made-up
+  hash got its own reply of up to about 1 kB. A peer that did not read the
+  replies made the node hold them in memory, about 50 MB per connection.
+- **Consensus impact:** none. Block validity rules and the network protocol
+  are the same, and nodes with and without this change stay on the same chain.
+- **Testing:** the new `p2p_inv_getheaders.py` fails without the change and
+  passes with it; unit tests and the functional tests in the pull request.
+
 ### 15. Checkpoint and minimum chain work at block 20000 (v4.8.7, 2026-12)
 
 - **What:** mainnet checkpoint at block 20000

@@ -881,6 +881,11 @@ void SetupEnvironment()
     // arenas to 1.
     if (sizeof(void*) == 4) {
         mallopt(M_ARENA_MAX, 1);
+    } else if (!getenv("MALLOC_ARENA_MAX")) {
+        // On 64-bit systems every RPC worker thread can end up with an arena of
+        // its own, and an arena keeps the memory of large replies after they
+        // were sent. Two arenas keep that small without slowing the node down.
+        mallopt(M_ARENA_MAX, 2);
     }
 #endif
     // On most POSIX systems (e.g. Linux, but not BSD) the environment's locale

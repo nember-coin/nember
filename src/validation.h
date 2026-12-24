@@ -170,7 +170,12 @@ static const unsigned int MAX_BLOCKS_TO_ANNOUNCE = 8;
 /** Maximum number of unconnecting headers announcements before DoS score */
 static const int MAX_UNCONNECTING_HEADERS = 10;
 
-static const bool DEFAULT_PEERBLOOMFILTERS = true;
+/** Default for -maxpeersideheaders, headers outside the best chain that one peer may send before it is disconnected */
+static const int64_t DEFAULT_MAX_PEER_SIDE_HEADERS = 2 * MAX_HEADERS_RESULTS;
+/** Default for -maxsideheaders, headers outside the best chain after which inbound peers cannot add more */
+static const int64_t DEFAULT_MAX_SIDE_HEADERS = 100000;
+
+static const bool DEFAULT_PEERBLOOMFILTERS = false;
 
 /** Default for -stopatheight */
 static const int DEFAULT_STOPATHEIGHT = 0;

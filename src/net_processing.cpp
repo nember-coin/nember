@@ -79,6 +79,9 @@ namespace {
     /** Number of nodes with fSyncStarted. */
     int nSyncStarted = 0;
 
+    /** Headers stored since the start that did not advance our best header chain. Protected by cs_main. */
+    int64_t nSideHeadersTotal = 0;
+
     /**
      * Sources of received blocks, saved to be able to send them reject
      * messages or ban them when processing happens afterwards. Protected by
@@ -241,6 +244,11 @@ struct CNodeState {
 
     //! Time of last new block announcement
     int64_t m_last_block_announcement{0};
+
+    //! Headers from this peer that did not advance our best header chain, see SideHeaderAccount
+    int64_t nSideHeaders{0};
+    //! When nSideHeaders was last lowered
+    int64_t nSideHeadersTime{0};
 
     CNodeState(CAddress addrIn, std::string addrNameIn) : address(addrIn), name(addrNameIn) {
         m_chain_sync = { 0, nullptr, false, false };
@@ -1059,7 +1067,7 @@ void static ProcessGetData(CNode* pfrom, const Consensus::Params& consensusParam
                             StaleBlockRequestAllowed(mi->second, consensusParams) && (chainActive.Height() - (mi->second->nHeight-1) <
                                 GetParams().MaxReorganizationDepth());
                         if (!send) {
-                            LogPrintf("%s: ignoring request from peer=%i for old block that isn't in the main chain\n", __func__, pfrom->GetId());
+                            LogPrint(BCLog::NET, "%s: ignoring request from peer=%i for old block that isn't in the main chain\n", __func__, pfrom->GetId());
                         }
                     }
                 }
@@ -1273,7 +1281,7 @@ inline void static SendBlockTransactions(const CBlock& block, const BlockTransac
         if (req.indexes[i] >= block.vtx.size()) {
             LOCK(cs_main);
             Misbehaving(pfrom->GetId(), 100);
-            LogPrintf("Peer %d sent us a getblocktxn with out-of-bounds tx indices", pfrom->GetId());
+            LogPrint(BCLog::NET, "Peer %d sent us a getblocktxn with out-of-bounds tx indices\n", pfrom->GetId());
             return;
         }
         resp.txn[i] = block.vtx[req.indexes[i]];
@@ -1283,6 +1291,93 @@ inline void static SendBlockTransactions(const CBlock& block, const BlockTransac
     int nSendFlags = State(pfrom->GetId())->fWantsCmpctWitness ? 0 : SERIALIZE_TRANSACTION_NO_WITNESS;
     connman->PushMessage(pfrom, msgMaker.Make(nSendFlags, NetMsgType::BLOCKTXN, resp));
 }
+
+/**
+ * Limits how many headers of side chains a peer can make us keep. Headers are
+ * kept in memory for good, and headers that fork off at a low difficulty are
+ * cheap to make.
+ *
+ * What counts is work, not the branch a header is on: headers that raise the
+ * work of our best header chain by as much as they contain are free. A peer
+ * with the best chain therefore passes even if a peer with another chain came
+ * first. Only the rest is charged to the peer.
+ *
+ * Create it before the headers are processed and call Charge() afterwards.
+ */
+class SideHeaderAccount
+{
+private:
+    CNode* const m_peer;
+    //! The headers we did not have yet, and the work of each
+    std::vector<std::pair<uint256, arith_uint256>> m_new;
+    arith_uint256 m_best_work;
+    bool m_ignore{false};
+
+public:
+    SideHeaderAccount(CNode* pfrom, const std::vector<CBlockHeader>& headers) : m_peer(pfrom)
+    {
+        LOCK(cs_main);
+        if (pindexBestHeader) m_best_work = pindexBestHeader->nChainWork;
+        arith_uint256 new_work;
+        const CBlockHeader* first_new = nullptr;
+        for (const CBlockHeader& header : headers) {
+            const uint256 hash = header.GetHash();
+            if (mapBlockIndex.count(hash)) continue;
+            if (!first_new) first_new = &header;
+            CBlockIndex index;
+            index.nBits = header.nBits;
+            m_new.emplace_back(hash, GetBlockProof(index));
+            new_work += m_new.back().second;
+        }
+        if (!first_new || !pfrom->fInbound || pfrom->fWhitelisted) return;
+        if (nSideHeadersTotal < gArgs.GetArg("-maxsideheaders", DEFAULT_MAX_SIDE_HEADERS)) return;
+        BlockMap::const_iterator it = mapBlockIndex.find(first_new->hashPrevBlock);
+        m_ignore = it != mapBlockIndex.end() && it->second->nChainWork + new_work <= m_best_work;
+    }
+
+    /**
+     * True if many side headers are stored already and these would only add to
+     * them. This is for peers that chose to connect to us; outbound peers can
+     * still bring a better chain in several steps.
+     */
+    bool Ignore() const { return m_ignore; }
+
+    void Charge()
+    {
+        if (m_new.empty()) return;
+        LOCK(cs_main);
+        int64_t stored = 0;
+        arith_uint256 stored_work;
+        for (const auto& item : m_new) {
+            if (!mapBlockIndex.count(item.first)) continue;
+            ++stored;
+            stored_work += item.second;
+        }
+        if (stored == 0 || !pindexBestHeader) return;
+        arith_uint256 gain;
+        if (pindexBestHeader->nChainWork > m_best_work) gain = pindexBestHeader->nChainWork - m_best_work;
+        if (gain >= stored_work) return;
+        const int64_t charge = stored - (int64_t)(gain * (uint32_t)stored / stored_work).GetLow64();
+        nSideHeadersTotal += charge;
+
+        CNodeState* nodestate = State(m_peer->GetId());
+        if (nodestate == nullptr) return;
+        // Take one off every minute, so that ordinary stale blocks never add up
+        // to the limit on a long connection.
+        const int64_t now = GetTime();
+        if (nodestate->nSideHeadersTime == 0) nodestate->nSideHeadersTime = now;
+        const int64_t minutes = std::max<int64_t>(0, (now - nodestate->nSideHeadersTime) / 60);
+        nodestate->nSideHeaders = std::max<int64_t>(0, nodestate->nSideHeaders - minutes) + charge;
+        nodestate->nSideHeadersTime += minutes * 60;
+
+        if (nodestate->nSideHeaders <= gArgs.GetArg("-maxpeersideheaders", DEFAULT_MAX_PEER_SIDE_HEADERS)) return;
+        if (m_peer->fWhitelisted || m_peer->m_manual_connection || m_peer->fDisconnect) return;
+        LogPrintf("peer=%d sent %d headers of side chains, disconnecting\n", m_peer->GetId(), nodestate->nSideHeaders);
+        // An outbound peer is only disconnected: we chose it, and its headers are valid.
+        if (m_peer->fInbound) Misbehaving(m_peer->GetId(), 100);
+        m_peer->fDisconnect = true;
+    }
+};
 
 bool static ProcessHeadersMessage(CNode *pfrom, CConnman *connman, const std::vector<CBlockHeader>& headers, const CChainParams& chainparams, bool punish_duplicate_invalid)
 {
@@ -1345,7 +1440,14 @@ bool static ProcessHeadersMessage(CNode *pfrom, CConnman *connman, const std::ve
 
     CValidationState state;
     CBlockHeader first_invalid_header;
-    if (!ProcessNewBlockHeaders(headers, state, chainparams, &pindexLast, &first_invalid_header)) {
+    SideHeaderAccount account(pfrom, headers);
+    if (account.Ignore()) {
+        LogPrint(BCLog::NET, "ignoring headers of a side chain from peer=%d\n", pfrom->GetId());
+        return true;
+    }
+    const bool accepted = ProcessNewBlockHeaders(headers, state, chainparams, &pindexLast, &first_invalid_header);
+    account.Charge();
+    if (!accepted) {
         int nDoS;
         if (state.IsInvalid(nDoS)) {
             LOCK(cs_main);
@@ -1933,6 +2035,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         LOCK(cs_main);
 
         uint32_t nFetchFlags = GetFetchFlags(pfrom);
+        const uint256* pBestBlock = nullptr;
 
         for (CInv &inv : vInv)
         {
@@ -1949,13 +2052,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             if (inv.type == MSG_BLOCK) {
                 UpdateBlockAvailability(pfrom->GetId(), inv.hash);
                 if (!fAlreadyHave && !fImporting && !fReindex && !mapBlocksInFlight.count(inv.hash)) {
-                    // We used to request the full block here, but since headers-announcements are now the
-                    // primary method of announcement on the network, and since, in the case that a node
-                    // fell back to inv we probably have a reorg which we should get the headers for first,
-                    // we now only provide a getheaders response here. When we receive the headers, we will
-                    // then ask for the blocks we need.
-                    connman->PushMessage(pfrom, msgMaker.Make(NetMsgType::GETHEADERS, chainActive.GetLocator(pindexBestHeader), inv.hash));
-                    LogPrint(BCLog::NET, "getheaders (%d) %s to peer=%d\n", pindexBestHeader->nHeight, inv.hash.ToString(), pfrom->GetId());
+                    // Headers-announcements are the primary method of announcement on the network. If a
+                    // node fell back to inv, it is probably for a reorg. The last unknown block in the
+                    // message should be the highest, so send one getheaders for it after the loop, and
+                    // fetch the blocks we need when the headers arrive. One reply per message, not per
+                    // block, keeps a large inv from filling the send queue (CVE-2024-52915).
+                    pBestBlock = &inv.hash;
                 }
             }
             else
@@ -1967,6 +2069,11 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
                     pfrom->AskFor(inv);
                 }
             }
+        }
+
+        if (pBestBlock != nullptr) {
+            connman->PushMessage(pfrom, msgMaker.Make(NetMsgType::GETHEADERS, chainActive.GetLocator(pindexBestHeader), *pBestBlock));
+            LogPrint(BCLog::NET, "getheaders (%d) %s to peer=%d\n", pindexBestHeader->nHeight, pBestBlock->ToString(), pfrom->GetId());
         }
     }
 
@@ -1993,6 +2100,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
     else if (strCommand == NetMsgType::GETASSETDATA)
     {
+        // Assets are disabled on this chain, so there is nothing to look up.
+        if (!AreAssetsDeployed()) {
+            LogPrint(BCLog::NET, "Ignoring getassetdata from peer=%d because assets are not active\n", pfrom->GetId());
+            return true;
+        }
+
         if (IsInitialBlockDownload()) {
             LogPrint(BCLog::NET, "Ignoring getassetdata from peer=%d because node is in initial block download\n", pfrom->GetId());
             return true;
@@ -2114,7 +2227,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
         BlockMap::iterator it = mapBlockIndex.find(req.blockhash);
         if (it == mapBlockIndex.end() || !(it->second->nStatus & BLOCK_HAVE_DATA)) {
-            LogPrintf("Peer %d sent us a getblocktxn for a block we don't have", pfrom->GetId());
+            LogPrint(BCLog::NET, "Peer %d sent us a getblocktxn for a block we don't have\n", pfrom->GetId());
             return true;
         }
 
@@ -2173,7 +2286,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
             if (!chainActive.Contains(pindex) &&
                 !StaleBlockRequestAllowed(pindex, chainparams.GetConsensus())) {
-                LogPrintf("%s: ignoring request from peer=%i for old block header that isn't in the main chain\n", __func__, pfrom->GetId());
+                LogPrint(BCLog::NET, "%s: ignoring request from peer=%i for old block header that isn't in the main chain\n", __func__, pfrom->GetId());
                 return true;
             }
         }
@@ -2433,7 +2546,14 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
         const CBlockIndex *pindex = nullptr;
         CValidationState state;
-        if (!ProcessNewBlockHeaders({cmpctblock.header}, state, chainparams, &pindex)) {
+        SideHeaderAccount account(pfrom, {cmpctblock.header});
+        if (account.Ignore()) {
+            LogPrint(BCLog::NET, "ignoring a compact block of a side chain from peer=%d\n", pfrom->GetId());
+            return true;
+        }
+        const bool accepted = ProcessNewBlockHeaders({cmpctblock.header}, state, chainparams, &pindex);
+        account.Charge();
+        if (!accepted) {
             int nDoS;
             if (state.IsInvalid(nDoS)) {
                 if (nDoS > 0) {
@@ -2759,6 +2879,13 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             return error("received mutated block %s from peer=%d", pblock->GetHash().ToString(), pfrom->GetId());
         }
 
+        // Only a block that we did not ask for can bring a new header here.
+        SideHeaderAccount account(pfrom, {pblock->GetBlockHeader()});
+        if (account.Ignore()) {
+            LogPrint(BCLog::NET, "ignoring a block of a side chain from peer=%d\n", pfrom->GetId());
+            return true;
+        }
+
         bool forceProcessing = false;
         const uint256 hash(pblock->GetHash());
         {
@@ -2778,6 +2905,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
         }
         bool fNewBlock = false;
         ProcessNewBlock(chainparams, pblock, forceProcessing, &fNewBlock);
+        account.Charge();
         if (fNewBlock) {
             pfrom->nLastBlockTime = GetTime();
         } else {
@@ -3085,7 +3213,7 @@ bool PeerLogicValidation::ProcessMessages(CNode* pfrom, std::atomic<bool>& inter
     CMessageHeader& hdr = msg.hdr;
     if (!hdr.IsValid(chainparams.MessageStart()))
     {
-        LogPrintf("PROCESSMESSAGE: ERRORS IN HEADER %s peer=%d\n", SanitizeString(hdr.GetCommand()), pfrom->GetId());
+        LogPrint(BCLog::NET, "PROCESSMESSAGE: ERRORS IN HEADER %s peer=%d\n", SanitizeString(hdr.GetCommand()), pfrom->GetId());
         return fMoreWork;
     }
     std::string strCommand = hdr.GetCommand();
@@ -3098,7 +3226,7 @@ bool PeerLogicValidation::ProcessMessages(CNode* pfrom, std::atomic<bool>& inter
     const uint256& hash = msg.GetMessageHash();
     if (memcmp(hash.begin(), hdr.pchChecksum, CMessageHeader::CHECKSUM_SIZE) != 0)
     {
-        LogPrintf("%s(%s, %u bytes): CHECKSUM ERROR expected %s was %s\n", __func__,
+        LogPrint(BCLog::NET, "%s(%s, %u bytes): CHECKSUM ERROR expected %s was %s\n", __func__,
            SanitizeString(strCommand), nMessageSize,
            HexStr(hash.begin(), hash.begin()+CMessageHeader::CHECKSUM_SIZE),
            HexStr(hdr.pchChecksum, hdr.pchChecksum+CMessageHeader::CHECKSUM_SIZE));
@@ -3121,17 +3249,17 @@ bool PeerLogicValidation::ProcessMessages(CNode* pfrom, std::atomic<bool>& inter
         if (strstr(e.what(), "end of data"))
         {
             // Allow exceptions from under-length message on vRecv
-            LogPrintf("%s(%s, %u bytes): Exception '%s' caught, normally caused by a message being shorter than its stated length\n", __func__, SanitizeString(strCommand), nMessageSize, e.what());
+            LogPrint(BCLog::NET, "%s(%s, %u bytes): Exception '%s' caught, normally caused by a message being shorter than its stated length\n", __func__, SanitizeString(strCommand), nMessageSize, e.what());
         }
         else if (strstr(e.what(), "size too large"))
         {
             // Allow exceptions from over-long size
-            LogPrintf("%s(%s, %u bytes): Exception '%s' caught\n", __func__, SanitizeString(strCommand), nMessageSize, e.what());
+            LogPrint(BCLog::NET, "%s(%s, %u bytes): Exception '%s' caught\n", __func__, SanitizeString(strCommand), nMessageSize, e.what());
         }
         else if (strstr(e.what(), "non-canonical ReadCompactSize()"))
         {
             // Allow exceptions from non-canonical encoding
-            LogPrintf("%s(%s, %u bytes): Exception '%s' caught\n", __func__, SanitizeString(strCommand), nMessageSize, e.what());
+            LogPrint(BCLog::NET, "%s(%s, %u bytes): Exception '%s' caught\n", __func__, SanitizeString(strCommand), nMessageSize, e.what());
         }
         else
         {
@@ -3145,7 +3273,7 @@ bool PeerLogicValidation::ProcessMessages(CNode* pfrom, std::atomic<bool>& inter
     }
 
     if (!fRet) {
-        LogPrintf("%s(%s, %u bytes) FAILED peer=%d\n", __func__, SanitizeString(strCommand), nMessageSize, pfrom->GetId());
+        LogPrint(BCLog::NET, "%s(%s, %u bytes) FAILED peer=%d\n", __func__, SanitizeString(strCommand), nMessageSize, pfrom->GetId());
     }
 
     LOCK(cs_main);
@@ -3669,8 +3797,11 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
                 // No reason to drain out at many times the network's capacity,
                 // especially since we have many peers and some will draw much shorter delays.
                 unsigned int nRelayedTransactions = 0;
+                // Send more at a time when the queue is long, so that it cannot keep growing
+                // and make the sorting above slow (as in bitcoin/bitcoin#27610).
+                const size_t nBroadcastMax = std::min<size_t>(INVENTORY_BROADCAST_MAX + (pto->setInventoryTxToSend.size() / 1000) * 5, 1000);
                 LOCK(pto->cs_filter);
-                while (!vInvTx.empty() && nRelayedTransactions < INVENTORY_BROADCAST_MAX) {
+                while (!vInvTx.empty() && nRelayedTransactions < nBroadcastMax) {
                     // Fetch the top element from the heap
                     std::pop_heap(vInvTx.begin(), vInvTx.end(), compareInvMempoolOrder);
                     std::set<uint256>::iterator it = vInvTx.back();

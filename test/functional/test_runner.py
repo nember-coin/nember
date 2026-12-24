@@ -116,6 +116,9 @@ BASE_SCRIPTS= [
     'wallet_groups.py',
     'rpc_blockchain.py',
     'p2p_feefilter.py',
+    'p2p_getassetdata.py',                                                      # Nember: assets are not active
+    'p2p_inv_getheaders.py',                                                    # Nember: one getheaders per inv
+    'p2p_side_headers.py',                                                      # Nember: limit for side chain headers
     'p2p_leak.py',
     'feature_versionbits_warning.py',
     'rpc_spentindex.py',

@@ -44,7 +44,7 @@ configuration file.
 ### What this version does not support
 
 Nember Core is based on Ravencoin Core 4.8.0, whose configuration reader is
-older than the one in current Bitcoin Core. Checked with Nember Core 4.8.8:
+older than the one in current Bitcoin Core. Checked with Nember Core 4.8.9:
 
 - **No network sections.** Lines such as `[regtest]` or `regtest.rpcport=3000`
   are ignored without a warning. To use different settings per network, give

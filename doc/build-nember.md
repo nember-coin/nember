@@ -35,8 +35,8 @@ make check            # unit tests, optional
 The programs are then `src/nemberd`, `src/nember-cli` and `src/qt/nember-qt`,
 the same three as in the release package. Check the result with
 `./src/nemberd -version`. A build without git information shows the version
-as `v4.8.8.0-unk`; release builds show the commit, for example
-`v4.8.8.0-8cf0aee`.
+as `v4.8.9.0-unk`; release builds show the commit, for example
+`v4.8.9.0-0df788b`.
 
 The whole Linux build took about 25 minutes on a 12-thread computer, most of
 it for the dependencies. They stay in `depends/` and are reused by the next

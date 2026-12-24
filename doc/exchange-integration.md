@@ -5,7 +5,8 @@ This page is for exchanges, markets and other services that hold NEMB for
 users. It gives the facts you need to get started. The full guide, with code
 examples, cold storage, troubleshooting and an RPC reference, is on the website:
 <https://nember.org/docs/exchange-integration/>. Every command there was tested
-on regtest with the released Nember Core 4.8.7 and 4.8.8.
+on regtest with the released Nember Core 4.8.7 and 4.8.8, and the main ones
+(deposits, withdrawals, cold storage, Docker) again with 4.8.9.
 
 The Nember project does not pay listing fees or market makers. It started as a
 hobby project and has no budget for them. Exchanges and markets that would like
@@ -17,7 +18,7 @@ In short
 | | |
 | --- | --- |
 | Ticker | NEMB, 8 decimals (1 NEMB = 100,000,000 favils) |
-| Node | Nember Core 4.8.7 or newer, based on Ravencoin Core 4.8.0, same JSON-RPC interface |
+| Node | Nember Core 4.8.7 or newer (4.8.9 recommended), based on Ravencoin Core 4.8.0, same JSON-RPC interface |
 | Assets | switched off on mainnet, nothing extra to track |
 | Block time | 60 seconds, DarkGravityWave difficulty |
 | Coinbase maturity | 100 blocks |
@@ -41,7 +42,7 @@ Run the node
 With Docker, pull the official image by its version, not by `latest`:
 
 ```sh
-docker pull ghcr.io/nember-coin/nember:4.8.8
+docker pull ghcr.io/nember-coin/nember:4.8.9
 ```
 
 It is the same image as the `nember-node-docker.tar.gz` file of the

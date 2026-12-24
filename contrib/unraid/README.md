@@ -35,7 +35,7 @@ Safety rules (they hold for the whole private testnet):
 ----------------
 
 Release images are on the GitHub Container Registry
-(`docker pull ghcr.io/nember-coin/nember:4.8.8`). Every build of the `nember`
+(`docker pull ghcr.io/nember-coin/nember:4.8.9`). Every build of the `nember`
 repository produces it as the artifact **`nember-docker`**, which contains
 `nember-node-docker.tar.gz` (about 80 MB).
 

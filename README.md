@@ -116,7 +116,7 @@ Nember is built to be easy to support:
   every release is signed with the Nember release key
   ([contrib/verify/nember-releases.asc](contrib/verify/nember-releases.asc)).
 - **Docker image.** The node image of every release is also on the GitHub
-  Container Registry: `docker pull ghcr.io/nember-coin/nember:4.8.8`. It is
+  Container Registry: `docker pull ghcr.io/nember-coin/nember:4.8.9`. It is
   the same image as the `nember-node-docker.tar.gz` file of the release; pin
   a version tag, not `latest`.
 - **Confirmations.** Wait for at least **60 confirmations** before crediting

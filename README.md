@@ -152,6 +152,10 @@ as Nember Core, so the same wallet opens in all three:
 
 Downloads for everything: <https://nember.org/download>
 
+To take NEMB in your own shop, see
+[nemb-checkout](https://github.com/nember-coin/nemb-checkout): a checkout that
+runs on your own server, with a plugin for WooCommerce.
+
 Building and testing
 --------------------
 

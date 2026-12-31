@@ -150,6 +150,9 @@ as Nember Core, so the same wallet opens in all three:
   <https://wallet.nember.org>, code in
   [nember-wallet](https://github.com/nember-coin/nember-wallet)
 
+To mine, see <https://nember.org/miner>: a miner with a window for Windows and
+Linux (beta), and a console miner for rigs.
+
 Downloads for everything: <https://nember.org/download>
 
 To take NEMB in your own shop, see

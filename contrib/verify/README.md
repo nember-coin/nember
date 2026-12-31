@@ -10,6 +10,8 @@ Release signing key
 - the web wallet since 0.2.0
 - NEMB checkout since 0.1.0
 
+The key and its fingerprint:
+
     Nember Releases <contact@nember.org>
     AA67 DC55 D447 A017 DAD4  B7F8 23C2 0160 0D6C 94C0
 

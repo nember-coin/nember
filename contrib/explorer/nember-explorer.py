@@ -48,6 +48,11 @@ from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+try:
+    import resource   # not on Windows
+except ImportError:
+    resource = None
+
 COIN = 100000000
 
 # Reward schedule, as GetBlockSubsidy() in src/validation.cpp and the chain
@@ -635,8 +640,8 @@ def page(title, body, chain, active=None):
             "placeholder='Block height, hash, transaction or address'></form></div></header>"
             "<main class=wrap>%s</main><footer><div class='wrap fi'><div>"
             "<p>Old cards. Warm homes. Nothing wasted.</p>"
-            "<p>This page stores no visitor data: no cookies, "
-            "no access log, no scripts. Check every number yourself: <a href=/api/supply>/api/supply</a>, "
+            "<p>The explorer itself stores no visitor data: it sets no cookies, "
+            "keeps no access log and uses no scripts. Check every number yourself: <a href=/api/supply>/api/supply</a>, "
             "<a href=/api/finders>/api/finders</a>, <a href=/api/network>/api/network</a>, "
             "<a href=/api/richlist>/api/richlist</a>, <a href=/api/reorgs>/api/reorgs</a>.</p>"
             "<p><a href=https://nember.org/ rel=noopener>nember.org</a> · Font: Space Grotesk "
@@ -1406,8 +1411,91 @@ class Explorer:
                 "supply_ok": s["ok"], "next_block_reward": s["next_block_reward"]}
 
 
+# Pages about one block, transaction or address: there are hundreds of thousands
+# of them and a crawler asks for them all. Only this many are built at a time, so
+# the front page, /api/status and /api/supply still answer under such load.
+# Address lookups run one after another (see address_info), so they have their
+# own few places and cannot fill those of the block and transaction pages.
+ITEM_SLOTS = {"block": 8, "address": 3}
+ITEM_PAGES = {"block": "block", "tx": "block", "search": "block", "address": "address"}
+ITEM_WAIT = 2        # seconds a request waits for a slot before it gets a 503
+RETRY_AFTER = 30     # seconds a refused client is asked to wait
+MAX_CONNECTIONS = 256
+OPEN_FILES = 65536   # wanted limit of open files (often 1024 by default)
+
+ROBOTS = """User-agent: *
+Disallow: /address/
+Disallow: /tx/
+Disallow: /api/
+Disallow: /search
+"""
+
+
+def item_group(parts):
+    """Which ITEM_SLOTS a path needs, or None for the pages that are always answered."""
+    if parts[:1] == ["api"]:
+        parts = parts[1:]
+    return ITEM_PAGES.get(parts[0]) if parts else None
+
+
+class WebServer(ThreadingHTTPServer):
+    """One thread per connection, up to MAX_CONNECTIONS; the rest get a short 503 at once."""
+    request_queue_size = 128
+    BUSY = ("HTTP/1.0 503 Service Unavailable\r\nRetry-After: %d\r\nContent-Type: text/plain; charset=utf-8\r\n"
+            "Content-Length: 5\r\nConnection: close\r\n\r\nbusy\n" % RETRY_AFTER).encode()
+
+    def __init__(self, *args):
+        self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        if not self.connections.acquire(blocking=False):
+            try:
+                request.setblocking(False)
+                try:
+                    request.recv(65536)   # closing with unread data would reset the connection and lose the reply
+                except BlockingIOError:
+                    pass
+                request.send(self.BUSY)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:   # no thread was started, so nothing else gives the slot back
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):   # visitor left: not an error
+            super().handle_error(request, client_address)
+
+
+def raise_open_files():
+    """Raise the soft limit of open files towards the hard limit; return the limit in force."""
+    if resource is None:
+        return None
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = OPEN_FILES if hard == resource.RLIM_INFINITY else min(OPEN_FILES, hard)
+    if soft != resource.RLIM_INFINITY and soft < want:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+            return want
+        except (ValueError, OSError):
+            pass
+    return soft
+
+
 def make_handler(ex, cors_origin=None, static_files=None):
     static_files = static_files or {}
+    item_slots = {k: threading.BoundedSemaphore(n) for k, n in ITEM_SLOTS.items()}
     class Handler(BaseHTTPRequestHandler):
         server_version = "nember-explorer"
         sys_version = ""
@@ -1431,6 +1519,8 @@ def make_handler(ex, cors_origin=None, static_files=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             if location:
                 self.send_header("Location", location)
+            if code == 503:
+                self.send_header("Retry-After", str(RETRY_AFTER))
             self.end_headers()
             self.wfile.write(data)
 
@@ -1438,6 +1528,8 @@ def make_handler(ex, cors_origin=None, static_files=None):
             # API errors are JSON too, so programs can tell "not found" from "node down".
             try:
                 r = ex.api(what, arg)
+            except NodeBusy as e:
+                r, code = {"error": str(e)}, 503
             except RuntimeError as e:
                 r, code = {"error": str(e)}, 404
             except Exception as e:  # node down, timeouts
@@ -1451,9 +1543,25 @@ def make_handler(ex, cors_origin=None, static_files=None):
         def do_GET(self):
             u = urlparse(self.path)
             parts = [unquote(p) for p in u.path.split("/") if p]
+            group = item_group(parts)
+            if not group:
+                return self.answer(u, parts)
+            if not item_slots[group].acquire(timeout=ITEM_WAIT):
+                busy = "the explorer is busy, try again in a moment"
+                if parts[0] == "api":
+                    return self.send(503, json.dumps({"error": busy}, indent=1), "application/json", cors=True)
+                return self.send(503, page("Busy", "<h1>Busy</h1><p>%s</p>" % busy, ex.chain))
+            try:
+                self.answer(u, parts)
+            finally:
+                item_slots[group].release()
+
+        def answer(self, u, parts):
             try:
                 if not parts:
                     return self.send(200, ex.home())
+                if parts == ["robots.txt"]:
+                    return self.send(200, ROBOTS, "text/plain; charset=utf-8")
                 if parts[:2] == ["api", "supply"] and len(parts) == 3 and parts[2] in ("circulating", "total"):
                     # Plain number for coin trackers and services that read one value.
                     # Every coin is mined and none is reserved or locked, so circulating
@@ -1541,7 +1649,8 @@ def main():
     threading.Thread(target=sync_loop, daemon=True).start()
 
     port = args.port or c["port"]
-    server = ThreadingHTTPServer((args.host, port), make_handler(Explorer(rpc, index, name, pool), args.cors_origin, load_static(args.static)))
+    raise_open_files()
+    server = WebServer((args.host, port), make_handler(Explorer(rpc, index, name, pool), args.cors_origin, load_static(args.static)))
     print("explorer on http://%s:%d/ (%s)" % (args.host, port, name), flush=True)
     server.serve_forever()
 

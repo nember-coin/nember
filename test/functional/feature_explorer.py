@@ -24,16 +24,21 @@
   index, the explorer's total equals gettxoutsetinfo (also with outputs
   spent in the block that made them), and an index filled later from the
   block table (backfill) gives the same list.
+- Under load, address lookups over the limit get a 503 with Retry-After while
+  the front page and transactions still answer; /robots.txt.
 - A 7-block reorganisation is recorded, shown as a warning, and the index
   follows the new chain; the rich list's totals still match after it.
 """
 
+import concurrent.futures
+import http.client
 import importlib.util
 import json
 import os
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -95,6 +100,7 @@ class ExplorerTest(RavenTestFramework):
 
         self.check_concentration(ex)
         self.check_limits(ex)
+        self.check_load(ex)
 
         self.log.info("Start the explorer")
         url = urlparse(node.url)
@@ -437,6 +443,71 @@ class ExplorerTest(RavenTestFramework):
 
         self.log.info("Only ASCII digits are block numbers")
         assert ex.NUMBER_RE.fullmatch("123") and not ex.NUMBER_RE.fullmatch("\u0663")
+
+    def check_load(self, ex):
+        self.log.info("Many address requests at once: refused with 503, other pages still answer")
+        hold = threading.Event()
+
+        class Stub:
+            chain = "regtest"
+
+            def home(self):
+                return "home"
+
+            def tx(self, txid):
+                return "tx"
+
+            def address(self, addr):
+                hold.wait(30)
+                return "address"
+
+        def request(path):
+            c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=30)
+            try:
+                c.request("GET", path)
+                r = c.getresponse()
+                return r.status, r.getheader("Retry-After"), r.read().decode()
+            finally:
+                c.close()
+
+        slots = ex.ITEM_SLOTS["address"]
+        ex.ITEM_WAIT = 0.2
+        server = ex.WebServer(("127.0.0.1", 0), ex.make_handler(Stub()))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with concurrent.futures.ThreadPoolExecutor(slots + 10) as pool:
+                jobs = [pool.submit(request, "/address/x") for _ in range(slots + 10)]
+                wait_until(lambda: sum(j.done() for j in jobs) == 10, err_msg="refused address requests", timeout=10)
+                for j in jobs:
+                    if j.done():
+                        assert_equal(j.result()[:2], (503, str(ex.RETRY_AFTER)))
+                status, retry, body = request("/api/address/x")
+                assert_equal((status, retry), (503, str(ex.RETRY_AFTER)))
+                assert "busy" in json.loads(body)["error"]
+                assert_equal(request("/"), (200, None, "home"))
+                assert_equal(request("/tx/x"), (200, None, "tx"))
+                hold.set()
+                assert_equal(sorted(j.result()[0] for j in jobs), [200] * slots + [503] * 10)
+            assert_equal(request("/address/x")[0], 200)   # the places were given back
+
+            self.log.info("Connections over the limit get a short 503 and the places come back")
+            held = []
+            for _ in range(ex.MAX_CONNECTIONS):
+                taken = server.connections.acquire(timeout=5)   # waits for the last replies to finish
+                assert taken
+                held.append(taken)
+            assert_equal(request("/"), (503, str(ex.RETRY_AFTER), "busy\n"))
+            for _ in held:
+                server.connections.release()
+            assert_equal(request("/")[0], 200)
+
+            status, _, robots = request("/robots.txt")
+            assert_equal(status, 200)
+            assert "Disallow: /address/" in robots
+        finally:
+            hold.set()
+            server.shutdown()
+            server.server_close()
 
     def check_concentration(self, ex):
         self.log.info("Concentration: shares, majority count and the more-than-half warning")

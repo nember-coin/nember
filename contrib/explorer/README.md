@@ -117,6 +117,13 @@ In Docker and on Unraid the node image can run it next to the node with
 `NEMBER_EXPLORER=yes` (see `contrib/docker/README.md`); with `NEMBER_SOLO_POOL=yes`
 as well, it gets `--pool-stats` for the pool's file automatically.
 
+Under heavy load (a crawler walking every address) the explorer builds at most
+8 block and transaction pages and 3 address pages at a time and holds at most
+256 connections. Other requests get a 503 with `Retry-After`, while the front
+page, `/api/status` and `/api/supply` keep answering. `/robots.txt` asks
+crawlers to leave out `/address/`, `/tx/`, `/api/` and `/search`. On Linux the
+explorer raises its own limit of open files to 65,536 if the system allows it.
+
 Python's built-in web server is not made for the open internet. On a public
 server, put a web server with HTTPS and request limits (Caddy, nginx) in
 front of it. On a home network, do not forward its port on the router.
